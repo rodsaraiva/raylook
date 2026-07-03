@@ -340,6 +340,7 @@
     font-size: 13px; font-weight: 600;
     min-width: 200px; justify-content: space-between;
 }
+.rl-search-chip[hidden] { display: none; }
 .rl-search-chip button {
     border: none; background: transparent; cursor: pointer;
     color: var(--text-muted); font-size: 16px; line-height: 1;
