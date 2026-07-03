@@ -154,7 +154,11 @@ const RaylookModal = (() => {
             ? `<button class="rl-add-client-btn" data-add-client>+ Adicionar cliente</button>
                <div class="rl-client-form" data-add-form hidden>
                    <label>Cliente</label>
-                   <select data-add-select><option value="">Carregando…</option></select>
+                   <div class="rl-search" data-add-search-wrap>
+                       <input type="text" data-add-search placeholder="Digite nome ou celular…" autocomplete="off">
+                       <div class="rl-search-chip" data-add-chip hidden></div>
+                       <ul class="rl-search-results" data-add-results hidden></ul>
+                   </div>
                    <label>Peças</label>
                    <select data-add-qty>
                        <option value="3">3</option>
@@ -340,32 +344,116 @@ const RaylookModal = (() => {
         const addBtn = body.querySelector("[data-add-client]");
         const addForm = body.querySelector("[data-add-form]");
         if (addBtn && addForm) {
-            addBtn.addEventListener("click", async () => {
-                addBtn.hidden = true;
-                addForm.hidden = false;
-                await populateClienteSelect(addForm.querySelector("[data-add-select]"), pacoteId);
+            const searchInput = addForm.querySelector("[data-add-search]");
+            const resultsEl   = addForm.querySelector("[data-add-results]");
+            const chipEl      = addForm.querySelector("[data-add-chip]");
+
+            let selectedClienteId = null;
+            let lastQuery = "";
+            let debounceTimer = null;
+            let activeIndex = -1;
+            let currentResults = [];
+
+            function resetSearch() {
+                selectedClienteId = null; lastQuery = ""; activeIndex = -1; currentResults = [];
+                clearTimeout(debounceTimer);
+                searchInput.value = "";
+                searchInput.hidden = false;
+                chipEl.hidden = true; chipEl.innerHTML = "";
+                resultsEl.hidden = true; resultsEl.innerHTML = "";
+            }
+
+            function selectCliente(c) {
+                selectedClienteId = c.id;
+                chipEl.innerHTML = `<span>${escape(c.nome || "?")} <span class="rl-search-phone">${escape(c.celular || "")}</span></span>`
+                    + `<button type="button" data-chip-clear aria-label="Remover">&times;</button>`;
+                chipEl.hidden = false;
+                searchInput.hidden = true;
+                resultsEl.hidden = true; resultsEl.innerHTML = "";
+                currentResults = []; activeIndex = -1;
+                chipEl.querySelector("[data-chip-clear]").addEventListener("click", () => {
+                    selectedClienteId = null;
+                    chipEl.hidden = true; chipEl.innerHTML = "";
+                    searchInput.hidden = false; searchInput.value = ""; searchInput.focus();
+                });
+            }
+
+            function renderResults() {
+                if (!currentResults.length) {
+                    resultsEl.innerHTML = `<li class="rl-search-empty">Nenhum cliente encontrado</li>`;
+                    resultsEl.hidden = false; return;
+                }
+                resultsEl.innerHTML = currentResults.map((c, i) =>
+                    `<li data-idx="${i}" class="${i === activeIndex ? "is-active" : ""}">`
+                    + `${escape(c.nome || "?")} <span class="rl-search-phone">${escape(c.celular || "")}</span></li>`
+                ).join("");
+                resultsEl.hidden = false;
+                resultsEl.querySelectorAll("li[data-idx]").forEach(li => {
+                    li.addEventListener("mousedown", (e) => {          // mousedown: antes do blur
+                        e.preventDefault();
+                        selectCliente(currentResults[parseInt(li.dataset.idx, 10)]);
+                    });
+                });
+            }
+
+            async function runSearch(term) {
+                resultsEl.innerHTML = `<li class="rl-search-empty">Buscando…</li>`;
+                resultsEl.hidden = false;
+                try {
+                    const resp = await fetch(
+                        `/api/dashboard/clientes?q=${encodeURIComponent(term)}&exclude_pacote=${pacoteId}`,
+                        { credentials: "include" });
+                    if (term !== lastQuery) return;                    // resposta obsoleta
+                    currentResults = resp.ok ? await resp.json() : [];
+                    activeIndex = -1;
+                    renderResults();
+                } catch (_e) {
+                    if (term !== lastQuery) return;
+                    currentResults = []; renderResults();
+                }
+            }
+
+            searchInput.addEventListener("input", () => {
+                selectedClienteId = null;                              // editar reseta seleção
+                const term = searchInput.value.trim();
+                lastQuery = term;
+                clearTimeout(debounceTimer);
+                if (term.length < 2) { resultsEl.hidden = true; resultsEl.innerHTML = ""; currentResults = []; return; }
+                debounceTimer = setTimeout(() => runSearch(term), 250);
+            });
+
+            searchInput.addEventListener("keydown", (e) => {
+                if (resultsEl.hidden || !currentResults.length) return;
+                if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    activeIndex = Math.min(activeIndex + 1, currentResults.length - 1);
+                    renderResults();
+                    resultsEl.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
+                } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    activeIndex = Math.max(activeIndex - 1, 0);
+                    renderResults();
+                    resultsEl.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
+                } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (activeIndex >= 0) selectCliente(currentResults[activeIndex]);
+                } else if (e.key === "Escape") {
+                    resultsEl.hidden = true;
+                }
+            });
+
+            addBtn.addEventListener("click", () => {
+                addBtn.hidden = true; addForm.hidden = false;
+                resetSearch(); searchInput.focus();
             });
             addForm.querySelector("[data-add-cancel]").addEventListener("click", () => {
-                addForm.hidden = true; addBtn.hidden = false;
+                addForm.hidden = true; addBtn.hidden = false; resetSearch();
             });
             addForm.querySelector("[data-add-confirm]").addEventListener("click", async () => {
-                const cliente_id = addForm.querySelector("[data-add-select]").value;
                 const qty = parseInt(addForm.querySelector("[data-add-qty]").value, 10);
-                if (!cliente_id) { toast("Selecione um cliente", "error"); return; }
-                await clientAction(pacoteId, "clients", "POST", { cliente_id, qty });
+                if (!selectedClienteId) { toast("Selecione um cliente", "error"); return; }
+                await clientAction(pacoteId, "clients", "POST", { cliente_id: selectedClienteId, qty });
             });
-        }
-    }
-
-    async function populateClienteSelect(selectEl, pacoteId) {
-        try {
-            const resp = await fetch(`/api/dashboard/clientes?exclude_pacote=${pacoteId}`,
-                { credentials: "include" });
-            const list = await resp.json();
-            selectEl.innerHTML = `<option value="">— escolher —</option>` +
-                list.map(c => `<option value="${c.id}">${escape(c.nome || "?")} (${escape(c.celular || "")})</option>`).join("");
-        } catch (e) {
-            selectEl.innerHTML = `<option value="">Erro ao carregar</option>`;
         }
     }
 
