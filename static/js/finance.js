@@ -518,8 +518,7 @@
         if (!res.ok) return;
         const data = await res.json();
         state.credits = data.balances || [];
-        state.creditsLedgerCliente = null;
-        el("credits-ledger").innerHTML = "";
+        state.creditsLedgerCliente = null;   // renderCredits recria o tbody; linha de extrato some
         renderCredits();
         const adjBtn = el("credits-adjust-btn");
         if (adjBtn && window.currentRole === "admin") adjBtn.hidden = false;
@@ -548,44 +547,65 @@
                 <td>${b.celular ? "***" + escapeHtml(String(b.celular).slice(-4)) : "—"}</td>
                 <td>${fmtMoney(b.saldo)}</td>
                 <td style="text-align:right;">
-                    <button class="btn-credits-ledger" data-cliente-id="${escapeHtml(b.cliente_id)}">Ver extrato</button>
+                    <button class="btn-credits-ledger" data-cliente-id="${escapeHtml(b.cliente_id)}" aria-expanded="false">Ver extrato</button>
                 </td>
             `;
             tbody.appendChild(tr);
         });
     }
 
-    async function loadCreditsLedger(clienteId) {
-        const res = await fetch("/api/finance/credits?cliente_id=" + encodeURIComponent(clienteId), { credentials: "same-origin" });
-        if (!res.ok) { alert("Erro ao carregar extrato"); return; }
-        const data = await res.json();
-        state.creditsLedgerCliente = clienteId;
-        renderCreditsLedger(data.ledger || []);
+    function closeCreditsLedger() {
+        document.querySelectorAll("#credits-view-body .credits-ledger-row, #credits-table-body .credits-ledger-row")
+            .forEach((r) => r.remove());
+        document.querySelectorAll(".btn-credits-ledger[aria-expanded='true']").forEach((b) => {
+            b.setAttribute("aria-expanded", "false");
+            b.textContent = "Ver extrato";
+        });
+        state.creditsLedgerCliente = null;
     }
 
-    function renderCreditsLedger(ledger) {
-        const box = el("credits-ledger");
+    async function loadCreditsLedger(clienteId) {
+        const res = await fetch("/api/finance/credits?cliente_id=" + encodeURIComponent(clienteId), { credentials: "same-origin" });
+        if (!res.ok) { toast("Erro ao carregar extrato", "error"); return; }
+        const data = await res.json();
+        closeCreditsLedger();                 // accordion: fecha qualquer aberto
+        state.creditsLedgerCliente = clienteId;
+        renderCreditsLedger(clienteId, data.ledger || []);
+    }
+
+    function renderCreditsLedger(clienteId, ledger) {
+        const btn = document.querySelector(`.btn-credits-ledger[data-cliente-id="${clienteId}"]`);
+        if (!btn) return;
+        const clientRow = btn.closest("tr");
+        if (!clientRow) return;
+        let body;
         if (!ledger.length) {
-            box.innerHTML = `<p class="muted" style="padding:12px;">Sem movimentações de crédito para este cliente.</p>`;
-            return;
+            body = `<p class="muted" style="padding:8px 0;">Sem movimentações de crédito para este cliente.</p>`;
+        } else {
+            const rows = ledger.map((e) => {
+                const isCredit = e.tipo === "credit";
+                const valor = (isCredit ? "+" : "−") + fmtMoney(e.valor);
+                return `
+                    <tr>
+                        <td>${formatTs(e.created_at)}</td>
+                        <td>${isCredit ? "Crédito" : "Débito"}</td>
+                        <td>${valor}</td>
+                        <td>${escapeHtml(e.descricao) || "—"}</td>
+                    </tr>`;
+            }).join("");
+            body = `
+                <table class="charges-mini">
+                    <thead><tr><th>Data</th><th>Tipo</th><th>Valor</th><th>Descrição</th></tr></thead>
+                    <tbody>${rows}</tbody>
+                </table>`;
         }
-        const rows = ledger.map((e) => {
-            const isCredit = e.tipo === "credit";
-            const sign = isCredit ? "+" : "−";
-            const valor = sign + fmtMoney(e.valor);
-            return `
-                <tr>
-                    <td>${formatTs(e.created_at)}</td>
-                    <td>${isCredit ? "Crédito" : "Débito"}</td>
-                    <td>${valor}</td>
-                    <td>${escapeHtml(e.descricao) || "—"}</td>
-                </tr>`;
-        }).join("");
-        box.innerHTML = `
-            <table class="charges-mini" style="margin-top:8px;">
-                <thead><tr><th>Data</th><th>Tipo</th><th>Valor</th><th>Descrição</th></tr></thead>
-                <tbody>${rows}</tbody>
-            </table>`;
+        const tr = document.createElement("tr");
+        tr.className = "credits-ledger-row";
+        tr.dataset.ledgerFor = clienteId;
+        tr.innerHTML = `<td colspan="4">${body}</td>`;
+        clientRow.after(tr);
+        btn.setAttribute("aria-expanded", "true");
+        btn.textContent = "Ocultar";
     }
 
     // ---- Ajuste manual de crédito (admin) ----
@@ -734,11 +754,13 @@
         });
     })();
 
-    // Click handler escopado: "Ver extrato" carrega o ledger do cliente.
+    // Click handler escopado: "Ver extrato" abre/fecha o extrato inline do cliente.
     document.getElementById("finance-view-credits")?.addEventListener("click", (ev) => {
         const btn = ev.target.closest(".btn-credits-ledger[data-cliente-id]");
         if (!btn) return;
-        loadCreditsLedger(btn.dataset.clienteId);
+        const clienteId = btn.dataset.clienteId;
+        if (state.creditsLedgerCliente === clienteId) { closeCreditsLedger(); return; }  // toggle fecha
+        loadCreditsLedger(clienteId);
     });
 
     // Troca de view (chamada pelo dropdown na sidebar — finance-toggle.js)
