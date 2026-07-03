@@ -423,6 +423,10 @@ const RaylookModal = (() => {
             });
 
             searchInput.addEventListener("keydown", (e) => {
+                if (e.key === "Escape") {
+                    if (!resultsEl.hidden) { e.stopPropagation(); resultsEl.hidden = true; }
+                    return;
+                }
                 if (resultsEl.hidden || !currentResults.length) return;
                 if (e.key === "ArrowDown") {
                     e.preventDefault();
@@ -437,9 +441,6 @@ const RaylookModal = (() => {
                 } else if (e.key === "Enter") {
                     e.preventDefault();
                     if (activeIndex >= 0) selectCliente(currentResults[activeIndex]);
-                } else if (e.key === "Escape") {
-                    e.stopPropagation();
-                    resultsEl.hidden = true;
                 }
             });
 
