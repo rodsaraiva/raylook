@@ -246,3 +246,103 @@ def test_credits_without_cliente_id_returns_empty_ledger():
     body = res.json()
     assert body["balances"][0]["saldo"] == 100.0
     assert body["ledger"] == []
+
+
+# ---------------------------------------------------------------------------
+# POST /api/finance/credits (Adjust credit — admin only)
+# ---------------------------------------------------------------------------
+
+def _make_post_app(role="admin"):
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def _set_role(request, call_next):
+        request.state.role = role
+        return await call_next(request)
+
+    app.include_router(finance_router_module.router)
+    return app
+
+
+class _FakeSB:
+    def __init__(self, cliente):
+        self._c = cliente
+    def select(self, *a, **k):
+        return self._c
+
+
+def _patch_cliente(exists=True):
+    return patch.object(
+        finance_router_module.SupabaseRestClient, "from_settings",
+        return_value=_FakeSB({"id": "C1"} if exists else None),
+    )
+
+
+def test_adjust_credit_non_admin_403():
+    app = _make_post_app(role="bernardo")
+    with _patch_cliente():
+        res = TestClient(app).post("/api/finance/credits",
+            json={"cliente_id": "C1", "direction": "add", "valor": 10, "descricao": "x"})
+    assert res.status_code == 403
+
+
+def test_adjust_credit_add_calls_add_credit():
+    app = _make_post_app()
+    with _patch_cliente(), \
+         patch.object(finance_router_module.credit_service, "add_credit") as add, \
+         patch.object(finance_router_module.credit_service, "get_balance", return_value=110.0):
+        res = TestClient(app).post("/api/finance/credits",
+            json={"cliente_id": "C1", "direction": "add", "valor": 10, "descricao": "bonus"})
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok", "saldo": 110.0}
+    add.assert_called_once_with("C1", 10.0, descricao="bonus", created_by="admin")
+
+
+def test_adjust_credit_remove_calls_remove_credit():
+    app = _make_post_app()
+    with _patch_cliente(), \
+         patch.object(finance_router_module.credit_service, "remove_credit") as rem, \
+         patch.object(finance_router_module.credit_service, "get_balance", return_value=90.0):
+        res = TestClient(app).post("/api/finance/credits",
+            json={"cliente_id": "C1", "direction": "remove", "valor": 10, "descricao": "estorno"})
+    assert res.status_code == 200
+    rem.assert_called_once_with("C1", 10.0, descricao="estorno", created_by="admin")
+
+
+def test_adjust_credit_remove_insufficient_400():
+    app = _make_post_app()
+    with _patch_cliente(), \
+         patch.object(finance_router_module.credit_service, "remove_credit",
+                      side_effect=ValueError("saldo insuficiente (disponível: R$ 5.00)")):
+        res = TestClient(app).post("/api/finance/credits",
+            json={"cliente_id": "C1", "direction": "remove", "valor": 10, "descricao": "x"})
+    assert res.status_code == 400
+    assert "saldo insuficiente" in res.json()["detail"]
+
+
+def test_adjust_credit_bad_input_400():
+    app = _make_post_app()
+    with _patch_cliente():
+        c = TestClient(app)
+        assert c.post("/api/finance/credits", json={"cliente_id": "C1", "direction": "add", "valor": 0, "descricao": "x"}).status_code == 400
+        assert c.post("/api/finance/credits", json={"cliente_id": "C1", "direction": "add", "valor": 10, "descricao": ""}).status_code == 400
+        assert c.post("/api/finance/credits", json={"cliente_id": "C1", "direction": "sideways", "valor": 10, "descricao": "x"}).status_code == 400
+
+
+def test_adjust_credit_cliente_not_found_404():
+    app = _make_post_app()
+    with _patch_cliente(exists=False):
+        res = TestClient(app).post("/api/finance/credits",
+            json={"cliente_id": "NOPE", "direction": "add", "valor": 10, "descricao": "x"})
+    assert res.status_code == 404
+
+
+def test_adjust_credit_non_finite_valor_400():
+    app = _make_post_app()
+    with _patch_cliente():
+        res = TestClient(app).post(
+            "/api/finance/credits",
+            content='{"cliente_id": "C1", "direction": "add", "valor": Infinity, "descricao": "x"}',
+            headers={"Content-Type": "application/json"},
+        )
+    assert res.status_code == 400

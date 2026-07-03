@@ -5,9 +5,11 @@ from typing import Any, Dict, List, Optional
 from datetime import datetime, timedelta
 from collections import defaultdict
 import logging
+import math
 
 from finance.manager import FinanceManager
 from app.services import credit_service
+from app.services.supabase_service import SupabaseRestClient
 from app.services.finance_service import (
     build_receivables_by_client,
     build_aging_summary,
@@ -183,6 +185,42 @@ async def get_credits(cliente_id: Optional[str] = None) -> Dict[str, Any]:
     except Exception as e:
         logger.exception("Erro ao carregar créditos")
         return JSONResponse(status_code=500, content={"error": str(e)})
+
+
+@router.post("/credits")
+async def adjust_credit(request: Request, body: Dict[str, Any]) -> Dict[str, Any]:
+    """Ajuste manual de crédito (admin): adiciona ou reduz saldo de um cliente."""
+    if getattr(request.state, "role", None) != "admin":
+        raise HTTPException(403, "Apenas admin pode ajustar crédito")
+    cliente_id = (body.get("cliente_id") or "").strip()
+    direction = (body.get("direction") or "").strip()
+    descricao = (body.get("descricao") or "").strip()
+    try:
+        valor = round(float(body.get("valor") or 0), 2)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "valor inválido")
+    if not math.isfinite(valor):
+        raise HTTPException(400, "valor inválido")
+    if not cliente_id:
+        raise HTTPException(400, "cliente_id é obrigatório")
+    if direction not in ("add", "remove"):
+        raise HTTPException(400, "direction deve ser 'add' ou 'remove'")
+    if valor <= 0:
+        raise HTTPException(400, "valor deve ser maior que zero")
+    if not descricao:
+        raise HTTPException(400, "motivo é obrigatório")
+    cli = SupabaseRestClient.from_settings().select(
+        "clientes", filters=[("id", "eq", cliente_id)], single=True)
+    if not cli:
+        raise HTTPException(404, "cliente não encontrado")
+    if direction == "add":
+        credit_service.add_credit(cliente_id, valor, descricao=descricao, created_by="admin")
+    else:
+        try:
+            credit_service.remove_credit(cliente_id, valor, descricao=descricao, created_by="admin")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    return {"status": "ok", "saldo": credit_service.get_balance(cliente_id)}
 
 
 @router.get("/pagamentos/{pagamento_id}/history")

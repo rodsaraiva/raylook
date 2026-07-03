@@ -120,6 +120,32 @@ def add_credit(
     return rows[0] if rows else None
 
 
+def remove_credit(
+    cliente_id: str,
+    valor: float,
+    *,
+    descricao: Optional[str] = None,
+    created_by: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Débito manual (admin) — abate do saldo, travando no saldo atual.
+    Nunca negativa. Retorna a linha inserida, ou None se valor inválido."""
+    valor = round(float(valor), 2)
+    if valor <= 0:
+        return None
+    saldo = get_balance(cliente_id)
+    if valor > saldo:
+        raise ValueError(f"saldo insuficiente (disponível: R$ {saldo:.2f})")
+    sb = _client()
+    payload = {
+        "cliente_id": cliente_id, "tipo": "debit", "status": "confirmed",
+        "valor": valor, "descricao": descricao, "created_by": created_by,
+        "created_at": _now_iso(),
+    }
+    rows = sb.insert("creditos", {k: v for k, v in payload.items() if v is not None})
+    logger.info("credit_service: débito manual -%.2f cliente=%s by=%s", valor, cliente_id, created_by)
+    return rows[0] if rows else None
+
+
 def _existing_debit(
     sb: SupabaseRestClient,
     pagamento_id: Optional[str],

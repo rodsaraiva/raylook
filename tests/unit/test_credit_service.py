@@ -136,3 +136,38 @@ def test_list_balances_positive_only(db):
     ids = {b["cliente_id"]: b["saldo"] for b in balances}
     assert ids == {cid: 100.0}
     assert balances[0]["nome"] == "Ana"
+
+
+def test_remove_credit_decreases_balance(db):
+    _, cid = db
+    cs.add_credit(cid, 100.0, descricao="seed")
+    cs.remove_credit(cid, 30.0, descricao="ajuste manual", created_by="admin")
+    assert cs.get_balance(cid) == 70.0
+
+
+def test_remove_credit_rejects_non_positive(db):
+    _, cid = db
+    cs.add_credit(cid, 50.0)
+    assert cs.remove_credit(cid, 0, descricao="x") is None
+    assert cs.remove_credit(cid, -5, descricao="x") is None
+    assert cs.get_balance(cid) == 50.0
+
+
+def test_remove_credit_caps_at_balance(db):
+    _, cid = db
+    cs.add_credit(cid, 40.0)
+    with pytest.raises(ValueError):
+        cs.remove_credit(cid, 40.01, descricao="demais")
+    assert cs.get_balance(cid) == 40.0
+
+
+def test_remove_credit_writes_debit_row(db):
+    client, cid = db
+    cs.add_credit(cid, 100.0)
+    cs.remove_credit(cid, 25.0, descricao="ajuste", created_by="admin")
+    rows = client.select_all("creditos", filters=[("cliente_id", "eq", cid), ("tipo", "eq", "debit")])
+    assert len(rows) == 1
+    assert rows[0]["status"] == "confirmed"
+    assert float(rows[0]["valor"]) == 25.0
+    assert rows[0]["descricao"] == "ajuste"
+    assert rows[0]["created_by"] == "admin"
