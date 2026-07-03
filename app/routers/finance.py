@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 from datetime import datetime, timedelta
 from collections import defaultdict
 import logging
+import math
 
 from finance.manager import FinanceManager
 from app.services import credit_service
@@ -197,6 +198,8 @@ async def adjust_credit(request: Request, body: Dict[str, Any]) -> Dict[str, Any
     try:
         valor = round(float(body.get("valor") or 0), 2)
     except (TypeError, ValueError):
+        raise HTTPException(400, "valor inválido")
+    if not math.isfinite(valor):
         raise HTTPException(400, "valor inválido")
     if not cliente_id:
         raise HTTPException(400, "cliente_id é obrigatório")

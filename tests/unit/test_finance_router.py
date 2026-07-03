@@ -335,3 +335,14 @@ def test_adjust_credit_cliente_not_found_404():
         res = TestClient(app).post("/api/finance/credits",
             json={"cliente_id": "NOPE", "direction": "add", "valor": 10, "descricao": "x"})
     assert res.status_code == 404
+
+
+def test_adjust_credit_non_finite_valor_400():
+    app = _make_post_app()
+    with _patch_cliente():
+        res = TestClient(app).post(
+            "/api/finance/credits",
+            content='{"cliente_id": "C1", "direction": "add", "valor": Infinity, "descricao": "x"}',
+            headers={"Content-Type": "application/json"},
+        )
+    assert res.status_code == 400
