@@ -438,6 +438,7 @@ const RaylookModal = (() => {
                     e.preventDefault();
                     if (activeIndex >= 0) selectCliente(currentResults[activeIndex]);
                 } else if (e.key === "Escape") {
+                    e.stopPropagation();
                     resultsEl.hidden = true;
                 }
             });
