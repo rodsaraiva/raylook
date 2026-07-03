@@ -521,6 +521,8 @@
         state.creditsLedgerCliente = null;
         el("credits-ledger").innerHTML = "";
         renderCredits();
+        const adjBtn = el("credits-adjust-btn");
+        if (adjBtn && window.currentRole === "admin") adjBtn.hidden = false;
     }
 
     function renderCredits() {
@@ -585,6 +587,152 @@
                 <tbody>${rows}</tbody>
             </table>`;
     }
+
+    // ---- Ajuste manual de crédito (admin) ----
+    function toast(msg, kind) {
+        if (window.RaylookModal && window.RaylookModal.toast) window.RaylookModal.toast(msg, kind);
+        else if (kind === "error") alert(msg);
+    }
+
+    (function wireCreditAdjust() {
+        const btn = el("credits-adjust-btn");
+        const form = el("credits-adjust-form");
+        if (!btn || !form) return;
+        const searchInput = form.querySelector("[data-cr-search]");
+        const resultsEl = form.querySelector("[data-cr-results]");
+        const chipEl = form.querySelector("[data-cr-chip]");
+
+        let selectedClienteId = null;
+        let lastQuery = "";
+        let debounceTimer = null;
+        let activeIndex = -1;
+        let currentResults = [];
+
+        function resetForm() {
+            selectedClienteId = null; lastQuery = ""; activeIndex = -1; currentResults = [];
+            clearTimeout(debounceTimer);
+            searchInput.value = ""; searchInput.hidden = false;
+            chipEl.hidden = true; chipEl.innerHTML = "";
+            resultsEl.hidden = true; resultsEl.innerHTML = "";
+            form.querySelector("[data-cr-valor]").value = "";
+            form.querySelector("[data-cr-motivo]").value = "";
+            const addRadio = form.querySelector('input[name="cr-direction"][value="add"]');
+            if (addRadio) addRadio.checked = true;
+        }
+
+        function selectCliente(c) {
+            selectedClienteId = c.id;
+            chipEl.innerHTML = `<span>${escapeHtml(c.nome || "?")} <span class="rl-search-phone">${escapeHtml(c.celular || "")}</span></span>`
+                + `<button type="button" data-cr-chip-clear aria-label="Remover">&times;</button>`;
+            chipEl.hidden = false;
+            searchInput.hidden = true;
+            resultsEl.hidden = true; resultsEl.innerHTML = "";
+            currentResults = []; activeIndex = -1;
+            chipEl.querySelector("[data-cr-chip-clear]").addEventListener("click", () => {
+                selectedClienteId = null;
+                chipEl.hidden = true; chipEl.innerHTML = "";
+                searchInput.hidden = false; searchInput.value = ""; searchInput.focus();
+            });
+        }
+
+        function renderResults() {
+            if (!currentResults.length) {
+                resultsEl.innerHTML = `<li class="rl-search-empty">Nenhum cliente encontrado</li>`;
+                resultsEl.hidden = false; return;
+            }
+            resultsEl.innerHTML = currentResults.map((c, i) =>
+                `<li data-idx="${i}" class="${i === activeIndex ? "is-active" : ""}">`
+                + `${escapeHtml(c.nome || "?")} <span class="rl-search-phone">${escapeHtml(c.celular || "")}</span></li>`
+            ).join("");
+            resultsEl.hidden = false;
+            resultsEl.querySelectorAll("li[data-idx]").forEach((li) => {
+                li.addEventListener("mousedown", (e) => {
+                    e.preventDefault();
+                    selectCliente(currentResults[parseInt(li.dataset.idx, 10)]);
+                });
+            });
+        }
+
+        async function runSearch(term) {
+            resultsEl.innerHTML = `<li class="rl-search-empty">Buscando…</li>`;
+            resultsEl.hidden = false;
+            try {
+                const resp = await fetch(`/api/dashboard/clientes?q=${encodeURIComponent(term)}`, { credentials: "same-origin" });
+                if (term !== lastQuery) return;
+                currentResults = resp.ok ? await resp.json() : [];
+                activeIndex = -1;
+                renderResults();
+            } catch (_e) {
+                if (term !== lastQuery) return;
+                currentResults = []; renderResults();
+            }
+        }
+
+        searchInput.addEventListener("input", () => {
+            selectedClienteId = null;
+            const term = searchInput.value.trim();
+            lastQuery = term;
+            clearTimeout(debounceTimer);
+            if (term.length < 2) { resultsEl.hidden = true; resultsEl.innerHTML = ""; currentResults = []; return; }
+            debounceTimer = setTimeout(() => runSearch(term), 250);
+        });
+
+        searchInput.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") {
+                if (!resultsEl.hidden) { e.stopPropagation(); resultsEl.hidden = true; }
+                return;
+            }
+            if (resultsEl.hidden || !currentResults.length) return;
+            if (e.key === "ArrowDown") {
+                e.preventDefault();
+                activeIndex = Math.min(activeIndex + 1, currentResults.length - 1);
+                renderResults();
+                resultsEl.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
+            } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                activeIndex = Math.max(activeIndex - 1, 0);
+                renderResults();
+                resultsEl.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
+            } else if (e.key === "Enter") {
+                e.preventDefault();
+                if (activeIndex >= 0) selectCliente(currentResults[activeIndex]);
+            }
+        });
+
+        btn.addEventListener("click", () => {
+            const opening = form.hidden;
+            form.hidden = !opening;
+            if (opening) { resetForm(); searchInput.focus(); }
+        });
+        form.querySelector("[data-cr-cancel]").addEventListener("click", () => {
+            form.hidden = true; resetForm();
+        });
+        form.querySelector("[data-cr-confirm]").addEventListener("click", async () => {
+            const direction = form.querySelector('input[name="cr-direction"]:checked')?.value || "add";
+            const valor = parseFloat(form.querySelector("[data-cr-valor]").value);
+            const descricao = form.querySelector("[data-cr-motivo]").value.trim();
+            if (!selectedClienteId) { toast("Selecione um cliente", "error"); return; }
+            if (!(valor > 0)) { toast("Informe um valor maior que zero", "error"); return; }
+            if (!descricao) { toast("Informe o motivo", "error"); return; }
+            try {
+                const resp = await fetch("/api/finance/credits", {
+                    method: "POST", credentials: "same-origin",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ cliente_id: selectedClienteId, direction, valor, descricao }),
+                });
+                const payload = await resp.json().catch(() => ({}));
+                if (!resp.ok) { toast(payload.detail || "Falha ao ajustar crédito", "error"); return; }
+                toast(direction === "add" ? "Crédito adicionado" : "Crédito removido", "success");
+                const clienteId = selectedClienteId;               // capturar ANTES do reset
+                const ledgerCliente = state.creditsLedgerCliente;
+                form.hidden = true; resetForm();                   // resetForm() zera selectedClienteId
+                await loadCredits();
+                if (ledgerCliente === clienteId) await loadCreditsLedger(ledgerCliente);
+            } catch (err) {
+                toast("Erro de rede ao ajustar crédito", "error");
+            }
+        });
+    })();
 
     // Click handler escopado: "Ver extrato" carrega o ledger do cliente.
     document.getElementById("finance-view-credits")?.addEventListener("click", (ev) => {
