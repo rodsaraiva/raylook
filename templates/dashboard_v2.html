@@ -731,6 +731,47 @@
     .finance-view { display: none; }
     .finance-view.active { display: block; }
 
+    .credits-adjust-bar {
+        display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+        margin: 0 0 12px; padding: 10px 12px;
+        background: rgba(255,255,255,0.03);
+        border: 1px solid var(--card-border);
+        border-radius: var(--radius-md);
+    }
+    .credits-adjust-bar .rl-search { flex: 0 1 240px; min-width: 180px; }
+    .credits-adjust-bar .rl-search input[data-cr-search] { width: 100%; }
+    .credits-adjust-bar input[data-cr-valor],
+    .credits-adjust-bar input[data-cr-motivo] {
+        padding: 7px 10px; font-size: 13px; font-family: inherit;
+        border: 1px solid rgba(255,255,255,0.12); border-radius: 8px;
+        background: rgba(255,255,255,0.05); color: var(--text-primary);
+    }
+    .credits-adjust-bar input[data-cr-valor] { width: 110px; }
+    .credits-adjust-bar input[data-cr-motivo] { flex: 1 1 160px; min-width: 140px; }
+    .credits-adjust-bar input::placeholder { color: var(--text-muted); }
+    .credits-adjust-bar .seg {
+        display: inline-flex; gap: 4px; padding: 3px;
+        background: rgba(255,255,255,0.05); border-radius: 999px;
+    }
+    .credits-adjust-bar .seg-pill {
+        display: inline-flex; align-items: center; gap: 4px; margin: 0;
+        padding: 5px 12px; border-radius: 999px; cursor: pointer;
+        font-size: 12px; font-weight: 600; color: var(--text-muted);
+        transition: var(--transition);
+    }
+    .credits-adjust-bar .seg-pill input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .credits-adjust-bar .seg-pill:has(input:checked) { background: var(--accent); color: var(--bg-main); }
+    .credits-adjust-bar .cr-save {
+        background: var(--accent); color: var(--bg-main); border: none;
+        border-radius: 8px; padding: 7px 14px; font-size: 12px; font-weight: 700; cursor: pointer;
+        transition: var(--transition);
+    }
+    .credits-adjust-bar .cr-cancel {
+        background: transparent; color: var(--text-muted);
+        border: 1px solid rgba(255,255,255,0.12); border-radius: 8px;
+        padding: 7px 12px; font-size: 12px; cursor: pointer; transition: var(--transition);
+    }
+
     /* ── Finance section: KPIs ── */
     .finance-kpis {
         display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; margin-bottom: 18px;
@@ -1247,28 +1288,20 @@
                             + Ajustar crédito
                         </button>
                     </div>
-                    <div id="credits-adjust-form" class="rl-client-form" hidden style="margin:0 0 12px;">
-                        <label>Cliente</label>
+                    <div id="credits-adjust-form" class="credits-adjust-bar" hidden>
                         <div class="rl-search" data-cr-search-wrap>
-                            <input type="text" data-cr-search placeholder="Digite nome ou celular…" autocomplete="off">
+                            <input type="text" data-cr-search placeholder="Buscar cliente (nome ou celular)…" autocomplete="off">
                             <div class="rl-search-chip" data-cr-chip hidden></div>
                             <ul class="rl-search-results" data-cr-results hidden></ul>
                         </div>
-                        <label>Ação</label>
-                        <span>
-                            <label style="text-transform:none;font-weight:500;">
-                                <input type="radio" name="cr-direction" value="add" checked> Adicionar
-                            </label>
-                            <label style="text-transform:none;font-weight:500;margin-left:8px;">
-                                <input type="radio" name="cr-direction" value="remove"> Remover
-                            </label>
-                        </span>
-                        <label>Valor (R$)</label>
-                        <input type="number" data-cr-valor min="0" step="0.01" style="min-width:110px;">
-                        <label>Motivo</label>
-                        <input type="text" data-cr-motivo placeholder="Motivo (obrigatório)" style="min-width:200px;">
-                        <button class="confirm" data-cr-confirm>Confirmar</button>
-                        <button class="cancel" data-cr-cancel>Cancelar</button>
+                        <div class="seg" role="group" aria-label="Ação">
+                            <label class="seg-pill"><input type="radio" name="cr-direction" value="add" checked> Adicionar</label>
+                            <label class="seg-pill"><input type="radio" name="cr-direction" value="remove"> Remover</label>
+                        </div>
+                        <input type="number" data-cr-valor min="0" step="0.01" placeholder="Valor (R$)">
+                        <input type="text" data-cr-motivo placeholder="Motivo">
+                        <button class="cr-save" data-cr-confirm>Salvar</button>
+                        <button class="cr-cancel" data-cr-cancel>Cancelar</button>
                     </div>
                     <table class="fin-table" id="credits-table">
                         <thead>
