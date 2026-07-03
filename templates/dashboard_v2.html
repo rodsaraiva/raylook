@@ -1242,6 +1242,33 @@
                             <span style="font-weight:700;font-size:13px;color:var(--text-primary);">Créditos de clientes</span>
                             <span id="credits-meta" style="font-size:11px;color:var(--text-muted);">—</span>
                         </div>
+                        <button id="credits-adjust-btn" class="btn-primary" hidden
+                                style="margin-left:auto;font-size:12px;padding:6px 12px;">
+                            + Ajustar crédito
+                        </button>
+                    </div>
+                    <div id="credits-adjust-form" class="rl-client-form" hidden style="margin:0 0 12px;">
+                        <label>Cliente</label>
+                        <div class="rl-search" data-cr-search-wrap>
+                            <input type="text" data-cr-search placeholder="Digite nome ou celular…" autocomplete="off">
+                            <div class="rl-search-chip" data-cr-chip hidden></div>
+                            <ul class="rl-search-results" data-cr-results hidden></ul>
+                        </div>
+                        <label>Ação</label>
+                        <span>
+                            <label style="text-transform:none;font-weight:500;">
+                                <input type="radio" name="cr-direction" value="add" checked> Adicionar
+                            </label>
+                            <label style="text-transform:none;font-weight:500;margin-left:8px;">
+                                <input type="radio" name="cr-direction" value="remove"> Remover
+                            </label>
+                        </span>
+                        <label>Valor (R$)</label>
+                        <input type="number" data-cr-valor min="0" step="0.01" style="min-width:110px;">
+                        <label>Motivo</label>
+                        <input type="text" data-cr-motivo placeholder="Motivo (obrigatório)" style="min-width:200px;">
+                        <button class="confirm" data-cr-confirm>Confirmar</button>
+                        <button class="cancel" data-cr-cancel>Cancelar</button>
                     </div>
                     <table class="fin-table" id="credits-table">
                         <thead>
@@ -1422,7 +1449,7 @@
 <script src="/static/dashboard/modal.js?v=5"></script>
 <script src="/static/js/dashboard_v2.js?v=20260701"></script>
 <script src="/static/js/finance-toggle.js"></script>
-<script src="/static/js/finance.js"></script>
+<script src="/static/js/finance.js?v=20260703"></script>
 <script src="/static/js/clientes.js"></script>
 <script src="/static/js/enquetes.js"></script>
 <script src="/static/js/bernardo_cards.js"></script>
