@@ -158,9 +158,14 @@ const RaylookModal = (() => {
                    <label>Peças</label>
                    <select data-add-qty>
                        <option value="3">3</option>
+                       <option value="4">4</option>
                        <option value="6" selected>6</option>
+                       <option value="8">8</option>
                        <option value="9">9</option>
                        <option value="12">12</option>
+                       <option value="16">16</option>
+                       <option value="20">20</option>
+                       <option value="24">24</option>
                    </select>
                    <button class="confirm" data-add-confirm>Adicionar</button>
                    <button class="cancel" data-add-cancel>Cancelar</button>
