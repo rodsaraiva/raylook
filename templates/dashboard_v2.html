@@ -847,6 +847,17 @@
     .charges-mini th, .charges-mini td { padding: 5px 8px; }
     .charges-mini tr:hover td { background: rgba(255,255,255,0.03); }
 
+    .btn-credits-ledger {
+        background: transparent; color: var(--text-secondary);
+        border: 1px solid rgba(255,255,255,0.14); border-radius: 8px;
+        padding: 5px 12px; font-size: 12px; font-weight: 600; font-family: inherit;
+        cursor: pointer; transition: var(--transition);
+    }
+    .btn-credits-ledger:hover { background: rgba(255,255,255,0.06); color: var(--text-primary); }
+    .btn-credits-ledger[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+    .credits-ledger-row > td { padding: 0 13px 12px; background: rgba(255,255,255,0.02); }
+    .credits-ledger-row .charges-mini { margin-top: 4px; }
+
     .btn-expand, .btn-history, .btn-writeoff {
         background: transparent; border: none; color: var(--text-muted); cursor: pointer; padding: 4px 6px; border-radius: 4px; transition: color 0.15s;
     }
@@ -1309,7 +1320,6 @@
                         </thead>
                         <tbody id="credits-table-body"></tbody>
                     </table>
-                    <div id="credits-ledger"></div>
                 </div>
             </div><!-- /view-credits -->
 
@@ -1482,7 +1492,7 @@
 <script src="/static/dashboard/modal.js?v=5"></script>
 <script src="/static/js/dashboard_v2.js?v=20260701"></script>
 <script src="/static/js/finance-toggle.js"></script>
-<script src="/static/js/finance.js?v=20260703"></script>
+<script src="/static/js/finance.js?v=20260703b"></script>
 <script src="/static/js/clientes.js"></script>
 <script src="/static/js/enquetes.js"></script>
 <script src="/static/js/bernardo_cards.js"></script>
