@@ -727,7 +727,7 @@ def _apply_credit(cliente_id: str, total: float):
     """Retorna (saldo_antes, credito_aplicado, cobranca) sem alterar o ledger."""
     from app.services import credit_service
     saldo = credit_service.get_balance(cliente_id)
-    aplicado = round(min(saldo, total), 2)
+    aplicado = round(min(max(saldo, 0.0), total), 2)
     cobranca = round(total - aplicado, 2)
     return saldo, aplicado, cobranca
 

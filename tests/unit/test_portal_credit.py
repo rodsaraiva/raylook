@@ -397,3 +397,20 @@ def test_individual_reentrancy_does_not_reapply(tmp_path, monkeypatch):
     assert len(debits) == 1                    # continua só o débito anterior
     # reentrância (PIX já existente) não aplica crédito novo → não serializa
     assert calls == []
+
+
+def test_apply_credit_clamps_negative_balance(tmp_path, monkeypatch):
+    from app.services.sqlite_service import SQLiteRestClient
+    real = SQLiteRestClient(db_path=str(tmp_path / "clamp.db"))
+    real.insert("clientes", {"id": "C1", "nome": "Ana", "celular": "5511999"})
+    monkeypatch.setattr(cs, "_client", lambda: real)
+    # força saldo negativo: crédito 100, mas dois débitos confirmados de 100
+    cs.add_credit("C1", 100.0, descricao="seed")
+    cs.add_confirmed_debit("C1", 100.0, pagamento_id="D1")
+    cs.add_confirmed_debit("C1", 100.0, pagamento_id="D2")
+    assert cs.get_balance("C1") == -100.0
+
+    saldo, aplicado, cobranca = ps._apply_credit("C1", 204.0)
+    assert saldo == -100.0        # bruto, transparente
+    assert aplicado == 0.0        # nunca aplica crédito negativo
+    assert cobranca == 204.0      # cobra exatamente o total, nunca a mais
