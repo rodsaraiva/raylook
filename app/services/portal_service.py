@@ -732,15 +732,13 @@ def _apply_credit(cliente_id: str, total: float):
     return saldo, aplicado, cobranca
 
 
-def _cancel_other_open_charges(cliente_id: str, keep_pagamento_ids) -> None:
-    """Cancela as OUTRAS cobranças em aberto do cliente (serialização do crédito).
+def _supersede_overlapping_charges(cliente_id: str, order_ids, *, keep_asaas_id=None) -> None:
+    """Cancela cobranças vivas do cliente cujo conjunto de pedidos se sobrepõe a
+    order_ids. Individuais cobrem {próprio pagamento}; combinados cobrem
+    payload.pagamento_ids. Sempre libera a reserva pending da cobrança cancelada.
 
-    Para cada pagamento individual com cobrança Asaas ativa (provider_payment_id,
-    status created/sent, não pago) que NÃO esteja em keep_pagamento_ids: cancela
-    no Asaas, reseta o pagamento p/ recarregável e remove o débito pending dele.
-    Para cada PIX combinado do cliente no runtime_state (exceto os que cobrem só
-    os keep): cancela no Asaas, remove o débito pending (asaas_payment_id) e apaga
-    o runtime_state.
+    Substitui o antigo cascade cego: aqui só cai quem realmente sobrepõe, então
+    dois PIX individuais de pedidos diferentes coexistem.
     """
     import json
 
@@ -748,11 +746,13 @@ def _cancel_other_open_charges(cliente_id: str, keep_pagamento_ids) -> None:
     from app.services.runtime_state_service import delete_runtime_state
     from integrations.asaas.client import AsaasClient
 
-    keep = set(str(p) for p in (keep_pagamento_ids or []))
+    target = set(str(x) for x in (order_ids or []))
+    if not target:
+        return
     client = _client()
     asaas = AsaasClient()
 
-    # 1) pagamentos individuais com cobrança Asaas ativa
+    # 1) pagamentos individuais vivos: cobrem exatamente o próprio pagamento
     rows = client.select_all(
         "pagamentos",
         columns="id,provider_payment_id,status,venda:venda_id(cliente_id)",
@@ -760,7 +760,7 @@ def _cancel_other_open_charges(cliente_id: str, keep_pagamento_ids) -> None:
     ) or []
     for p in rows:
         pid = str(p.get("id") or "")
-        if not pid or pid in keep:
+        if not pid or pid not in target:
             continue
         venda = p.get("venda")
         if isinstance(venda, list):
@@ -772,7 +772,7 @@ def _cancel_other_open_charges(cliente_id: str, keep_pagamento_ids) -> None:
             try:
                 asaas.cancel_payment(prov)
             except Exception:
-                logger.warning("cancel_other_charges: falha ao cancelar Asaas %s", prov, exc_info=True)
+                logger.warning("supersede: falha ao cancelar Asaas %s", prov, exc_info=True)
         client.update(
             "pagamentos",
             {"provider_payment_id": None, "payment_link": None, "pix_payload": None,
@@ -781,7 +781,7 @@ def _cancel_other_open_charges(cliente_id: str, keep_pagamento_ids) -> None:
         )
         credit_service.remove_pending_debit(pagamento_id=pid)
 
-    # 2) PIX combinados do cliente
+    # 2) combinados do cliente que se sobrepõem ao alvo
     states = client.select_all(
         "app_runtime_state",
         columns="key,payload_json",
@@ -797,21 +797,22 @@ def _cancel_other_open_charges(cliente_id: str, keep_pagamento_ids) -> None:
                 payload = {}
         if str(payload.get("cliente_id") or "") != str(cliente_id):
             continue
-        pag_ids = set(str(x) for x in (payload.get("pagamento_ids") or []))
-        # se o combinado cobre só os keep atuais, não cancela
-        if pag_ids and pag_ids.issubset(keep):
-            continue
         asaas_id = key[len(COMBINED_PIX_STATE_PREFIX):]
+        if keep_asaas_id and asaas_id == keep_asaas_id:
+            continue
+        pag_ids = set(str(x) for x in (payload.get("pagamento_ids") or []))
+        if pag_ids.isdisjoint(target):
+            continue  # sem sobreposição → mantém
         if asaas_id:
             try:
                 asaas.cancel_payment(asaas_id)
             except Exception:
-                logger.warning("cancel_other_charges: falha ao cancelar combinado Asaas %s", asaas_id, exc_info=True)
+                logger.warning("supersede: falha ao cancelar combinado %s", asaas_id, exc_info=True)
             credit_service.remove_pending_debit(asaas_payment_id=asaas_id)
         try:
             delete_runtime_state(key)
         except Exception:
-            logger.warning("cancel_other_charges: falha ao apagar runtime_state %s", key, exc_info=True)
+            logger.warning("supersede: falha ao apagar runtime_state %s", key, exc_info=True)
 
 
 def _mark_paid_with_credit(pagamento_ids):

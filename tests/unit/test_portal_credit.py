@@ -216,7 +216,7 @@ def _make_cancel_env(tmp_path, monkeypatch, pagamentos=None, states=None):
     return real, fake, asaas, deleted
 
 
-def test_cancel_individual_charge(tmp_path, monkeypatch):
+def test_supersede_cancels_individual_in_target(tmp_path, monkeypatch):
     real, fake, asaas, _ = _make_cancel_env(
         tmp_path, monkeypatch,
         pagamentos=[{"id": "PA", "provider_payment_id": "pay_old", "status": "sent",
@@ -225,18 +225,16 @@ def test_cancel_individual_charge(tmp_path, monkeypatch):
     cs.add_credit("C1", 100.0, descricao="seed")
     cs.add_pending_debit("C1", 30.0, pagamento_id="PA")
 
-    ps._cancel_other_open_charges("C1", keep_pagamento_ids=[])
+    ps._supersede_overlapping_charges("C1", order_ids={"PA"})
 
     assert "pay_old" in asaas.cancelled
-    # pagamento resetado
     row = [r for r in fake._pagamentos if r["id"] == "PA"][0]
     assert row["provider_payment_id"] is None
     assert row["status"] == "created"
-    # débito pending removido de verdade no ledger SQLite
     assert [e for e in cs.get_ledger("C1") if e["tipo"] == "debit"] == []
 
 
-def test_cancel_skips_kept_pagamento(tmp_path, monkeypatch):
+def test_supersede_leaves_nonoverlapping_individual(tmp_path, monkeypatch):
     real, fake, asaas, _ = _make_cancel_env(
         tmp_path, monkeypatch,
         pagamentos=[{"id": "PA", "provider_payment_id": "pay_old", "status": "sent",
@@ -245,51 +243,54 @@ def test_cancel_skips_kept_pagamento(tmp_path, monkeypatch):
     cs.add_credit("C1", 100.0, descricao="seed")
     cs.add_pending_debit("C1", 30.0, pagamento_id="PA")
 
-    ps._cancel_other_open_charges("C1", keep_pagamento_ids=["PA"])
+    # alvo é OUTRO pedido — PA não se sobrepõe → não cancela
+    ps._supersede_overlapping_charges("C1", order_ids={"PB"})
 
     assert asaas.cancelled == []
     row = [r for r in fake._pagamentos if r["id"] == "PA"][0]
-    assert row["provider_payment_id"] == "pay_old"  # não resetado
+    assert row["provider_payment_id"] == "pay_old"
     pend = [e for e in cs.get_ledger("C1") if e["tipo"] == "debit" and e["status"] == "pending"]
-    assert len(pend) == 1  # débito preservado
+    assert len(pend) == 1
 
 
-def test_cancel_other_client_untouched(tmp_path, monkeypatch):
+def test_supersede_other_client_untouched(tmp_path, monkeypatch):
     real, fake, asaas, _ = _make_cancel_env(
         tmp_path, monkeypatch,
         pagamentos=[{"id": "PA", "provider_payment_id": "pay_old", "status": "sent",
                      "venda": {"cliente_id": "C2"}}],
     )
-    ps._cancel_other_open_charges("C1", keep_pagamento_ids=[])
+    ps._supersede_overlapping_charges("C1", order_ids={"PA"})
     assert asaas.cancelled == []
 
 
-def test_cancel_combined_charge(tmp_path, monkeypatch):
+def test_supersede_cancels_overlapping_combined(tmp_path, monkeypatch):
     real, fake, asaas, deleted = _make_cancel_env(
         tmp_path, monkeypatch,
         states=[{"key": "combined_pix_payX",
-                 "payload_json": {"pagamento_ids": ["PB"], "cliente_id": "C1"}}],
+                 "payload_json": {"pagamento_ids": ["PB", "PC"], "cliente_id": "C1"}}],
     )
     cs.add_credit("C1", 100.0, descricao="seed")
     cs.add_pending_debit("C1", 60.0, asaas_payment_id="payX")
 
-    ps._cancel_other_open_charges("C1", keep_pagamento_ids=[])
+    # alvo inclui PB → sobrepõe o combinado → cancela
+    ps._supersede_overlapping_charges("C1", order_ids={"PB"})
 
     assert "payX" in asaas.cancelled
     assert "combined_pix_payX" in deleted
     assert [e for e in cs.get_ledger("C1") if e["tipo"] == "debit"] == []
 
 
-def test_cancel_combined_skips_when_covers_only_keep(tmp_path, monkeypatch):
+def test_supersede_leaves_disjoint_combined(tmp_path, monkeypatch):
     real, fake, asaas, deleted = _make_cancel_env(
         tmp_path, monkeypatch,
         states=[{"key": "combined_pix_payX",
-                 "payload_json": {"pagamento_ids": ["PB"], "cliente_id": "C1"}}],
+                 "payload_json": {"pagamento_ids": ["PB", "PC"], "cliente_id": "C1"}}],
     )
     cs.add_credit("C1", 100.0, descricao="seed")
     cs.add_pending_debit("C1", 60.0, asaas_payment_id="payX")
 
-    ps._cancel_other_open_charges("C1", keep_pagamento_ids=["PB"])
+    # alvo é PZ, sem sobreposição → mantém o combinado
+    ps._supersede_overlapping_charges("C1", order_ids={"PZ"})
 
     assert asaas.cancelled == []
     assert deleted == []
@@ -297,7 +298,23 @@ def test_cancel_combined_skips_when_covers_only_keep(tmp_path, monkeypatch):
     assert len(pend) == 1
 
 
-def test_cancel_combined_payload_as_json_string(tmp_path, monkeypatch):
+def test_supersede_keeps_own_asaas_id(tmp_path, monkeypatch):
+    real, fake, asaas, deleted = _make_cancel_env(
+        tmp_path, monkeypatch,
+        states=[{"key": "combined_pix_payX",
+                 "payload_json": {"pagamento_ids": ["PB"], "cliente_id": "C1"}}],
+    )
+    cs.add_credit("C1", 100.0, descricao="seed")
+    cs.add_pending_debit("C1", 60.0, asaas_payment_id="payX")
+
+    # keep_asaas_id preserva o próprio combinado mesmo com sobreposição
+    ps._supersede_overlapping_charges("C1", order_ids={"PB"}, keep_asaas_id="payX")
+
+    assert asaas.cancelled == []
+    assert deleted == []
+
+
+def test_supersede_combined_payload_as_json_string(tmp_path, monkeypatch):
     import json
     real, fake, asaas, deleted = _make_cancel_env(
         tmp_path, monkeypatch,
@@ -307,7 +324,7 @@ def test_cancel_combined_payload_as_json_string(tmp_path, monkeypatch):
     cs.add_credit("C1", 100.0, descricao="seed")
     cs.add_pending_debit("C1", 60.0, asaas_payment_id="payY")
 
-    ps._cancel_other_open_charges("C1", keep_pagamento_ids=[])
+    ps._supersede_overlapping_charges("C1", order_ids={"PB"})
 
     assert "payY" in asaas.cancelled
     assert "combined_pix_payY" in deleted
