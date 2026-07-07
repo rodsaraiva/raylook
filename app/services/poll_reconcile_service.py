@@ -252,7 +252,7 @@ class PollReconcileService:
         """Retorna votos ativos (qty > 0) da enquete com celular do cliente."""
         rows = self.sb.select(
             "votos",
-            columns="id,qty,status,voted_at,cliente:cliente_id(id,celular,nome)",
+            columns="id,qty,status,synthetic,voted_at,cliente:cliente_id(id,celular,nome)",
             filters=[
                 ("enquete_id", "eq", enquete_id),
                 ("status", "eq", "in"),
@@ -328,9 +328,14 @@ class PollReconcileService:
             if not variants.intersection(db_phones.keys()):
                 missing.append(info)
 
-        # Extra: está no DB mas não na WHAPI
+        # Extra: está no DB mas não na WHAPI.
+        # Votos manuais (synthetic=1) nunca são removidos: a WHAPI perde votos
+        # feitos no minuto de criação da enquete e nós os reinserimos à mão —
+        # sem esta guarda o reconcile os apagaria no ciclo seguinte.
         extra = []
         for d_phone, vote in db_phones.items():
+            if vote.get("synthetic"):
+                continue
             variants = set(_phone_variants(d_phone))
             if not variants.intersection(whapi_phones.keys()):
                 extra.append({
