@@ -57,25 +57,29 @@ saldo_disponível = SUM(credit confirmed)
 ### 3.2 `_apply_credit` — clamp de segurança
 `aplicado = round(min(max(saldo, 0.0), total), 2)`. Cinto de segurança: mesmo que algum dado fique negativo no futuro, o cliente **nunca** é cobrado a mais que o total da ordem.
 
-### 3.3 Remover `_cancel_other_open_charges` inteiro
-Apagar a função e as duas chamadas (`get_or_create_pix:609`, `create_combined_pix:845`). Gerar PIX de uma ordem deixa de afetar as outras. Cliente com N ordens abertas paga todas, em qualquer ordem.
+### 3.3 Substituir o cascade por exclusão **por sobreposição de pedidos**
+Apagar `_cancel_other_open_charges` (o cascade cego) e trocar por um helper que cancela **só as cobranças vivas cujo conjunto de pedidos se sobrepõe** ao da cobrança que está sendo gerada — do mesmo cliente. Regra única e simétrica:
 
-### 3.4 PIX combinado — no máximo 1 ativo por cliente
-`create_combined_pix` passa a garantir idempotência/serialização **só do próprio combinado do cliente** (não toca em cobrança individual):
+> Ao criar a cobrança X para o conjunto de pedidos `S` (individual: `S={pedido}`; combinado: `S=`todos os pendentes), para cada cobrança viva Y do cliente com `pedidos(Y) ∩ S ≠ ∅` e `Y ≠ X`: cancelar Y no Asaas + liberar a reserva de Y (`remove_pending_debit`) + resetar/limpar o estado de Y.
 
+Consequências:
+- **Dois PIX individuais de pedidos diferentes NÃO se sobrepõem** → não se cancelam. Cliente com N ordens (Sarah 5735: 7) gera e paga todas independentemente. **Fim do "não consegue pagar".**
+- **Combinado cobre todos os pendentes** → sempre sobrepõe qualquer individual e qualquer combinado anterior → gerar combinado cancela os individuais vivos e o combinado antigo (só 1 intenção de pagamento ativa por vez).
+- **Gerar individual de um pedido que está num combinado vivo cancela esse combinado** (a "volta" da exclusão). Os demais pedidos do combinado voltam a ficar sem cobrança viva, mas continuam pagáveis (regeráveis no portal) — não é beco sem saída, é escolha do cliente.
+
+Diferença crucial pro bug original: o cascade antigo cancelava **todas** as outras cobranças (inclusive de pedidos sem relação) e ainda pulava a liberação da reserva (`issubset`). Aqui o cancelamento é **escopado à sobreposição real** e **sempre** libera a reserva.
+
+### 3.4 PIX combinado — idempotência
+Além da regra 3.3, `create_combined_pix` evita recriar à toa:
 1. Antes de criar, procurar combinado ativo do cliente (via `app_runtime_state` `combined_pix_%` com `cliente_id` batendo).
-2. Se existe e cobre **exatamente** o mesmo conjunto de pedidos pendentes atuais → **reusar**: re-buscar o PIX no Asaas e retornar (não cria `asaas_id` novo, não cria reserva nova).
-3. Se existe mas o conjunto mudou (ou não existe) → **liberar o anterior** (cancelar no Asaas + `remove_pending_debit(asaas_payment_id=…)` + apagar o `runtime_state`) e criar o novo.
+2. Se existe e cobre **exatamente** o mesmo conjunto de pedidos pendentes atuais → **reusar**: re-buscar o PIX no Asaas e retornar (não cria `asaas_id` novo, não cria reserva nova). Isso mata o vazamento da JANE (4 gerações → 4 reservas).
+3. Senão → aplica a exclusão por sobreposição (3.3, libera o anterior) e cria o novo.
 
-Isso mata o vazamento da JANE sem o bug do `issubset` e sem cancelamento agressivo.
+### 3.5 PIX individual
+Idempotente por `pagamento_id` (`get_or_create_pix` retorna o existente; `_add_debit` retorna a reserva existente). Na 1ª geração, aplica a exclusão por sobreposição (3.3) — cancela um combinado vivo que contenha este pedido. A reserva persiste até o pagamento confirmar (`confirm_debit`).
 
-### 3.5 PIX individual — sem mudança de lógica
-Já é idempotente por `pagamento_id` (`get_or_create_pix` retorna o existente; `_add_debit` retorna a reserva existente). A reserva persiste até o pagamento confirmar (`confirm_debit`) — comportamento correto no modelo de reserva.
-
-### 3.6 Tradeoff assumido (aprovado)
-Não cancelamos cobrança individual ao gerar combinado. No pior caso o cliente paga o individual **e** o combinado da mesma ordem → paga a mais, o que vira crédito (recuperável). Preferimos esse risco raro a manter cancelamento agressivo, que é a causa do problema atual.
-
-*Opcional (nice-to-have, seguro):* ao confirmar um pagamento (`asaas_sync`), cancelar cobranças-irmãs ainda vivas dos mesmos pedidos. É limpeza no confirm, não na geração — não corre risco de matar cobrança de quem está pagando. **Fora do escopo mínimo**; avaliar depois.
+### 3.6 Risco residual da exclusão (aceito)
+A exclusão por sobreposição ainda pode cancelar uma cobrança que o cliente esteja prestes a pagar (ex.: combinado vivo aberto numa aba, e outra ação gera individual de um dos pedidos → o combinado morre). É inerente à exclusão mútua, mas agora é **disparada só por ação conflitante do próprio cliente** e **escopada à sobreposição** — muito mais estreita que o cascade antigo. Aceito. Mitigação natural: o modelo de reserva garante que, mesmo se uma liberação falhar, o saldo não dupla-aplica.
 
 ---
 
@@ -83,17 +87,18 @@ Não cancelamos cobrança individual ao gerar combinado. No pior caso o cliente 
 
 Este é o ponto de maior risco da Opção 1; documentado exaustivamente.
 
-| Evento | Ação na reserva |
-|---|---|
-| Gera PIX individual (1ª vez, cobertura parcial) | cria `debit pending` keyed por `pagamento_id` |
-| Gera PIX individual (cobertura 100%) | cria `debit confirmed`, marca ordem paid, sem Asaas |
-| Regera PIX individual (mesma ordem) | **idempotente** — retorna o existente, não cria nova reserva |
-| Paga PIX individual (polling `asaas_sync`/dashboard) | `confirm_debit(pagamento_id)` → pending vira confirmed |
-| Gera PIX combinado (1ª vez) | cria `debit pending` keyed por `asaas_payment_id` + `runtime_state` |
-| Regera combinado, mesmo conjunto | **reusa** — não cria nova reserva |
-| Regera combinado, conjunto mudou | libera o anterior (cancel Asaas + remove pending + del state), cria novo |
-| Paga combinado (polling) | `confirm_debit(asaas_payment_id)` → pending vira confirmed |
-| Combinado cobre 100% | `add_confirmed_debit`, marca ordens paid, sem Asaas |
+| Evento | Ação na reserva | Exclusão por sobreposição (3.3) |
+|---|---|---|
+| Gera PIX individual (1ª vez, cobertura parcial) | cria `debit pending` keyed por `pagamento_id` | cancela combinado vivo que contenha este pedido |
+| Gera PIX individual (cobertura 100%) | cria `debit confirmed`, marca ordem paid, sem Asaas | idem |
+| Regera PIX individual (mesma ordem) | **idempotente** — retorna o existente, não cria nova reserva | não recancela nada |
+| Paga PIX individual (polling `asaas_sync`/dashboard) | `confirm_debit(pagamento_id)` → pending vira confirmed | — |
+| Gera PIX combinado (1ª vez) | cria `debit pending` keyed por `asaas_payment_id` + `runtime_state` | cancela individuais vivos dos pedidos cobertos |
+| Regera combinado, mesmo conjunto | **reusa** — não cria nova reserva | não recancela nada |
+| Regera combinado, conjunto mudou | libera o anterior (cancel Asaas + remove pending + del state), cria novo | cancela individuais vivos sobrepostos |
+| Paga combinado (polling) | `confirm_debit(asaas_payment_id)` → pending vira confirmed | — |
+| Combinado cobre 100% | `add_confirmed_debit`, marca ordens paid, sem Asaas | cancela individuais vivos dos pedidos cobertos |
+| Dois individuais de pedidos **diferentes** | cada um sua reserva | **não** se cancelam (sem sobreposição) |
 
 **Invariante:** para um cliente, a soma de `pending + confirmed` de débitos nunca ultrapassa a soma de créditos confirmados — porque toda aplicação passa por `get_balance` (que já desconta pending) via `_apply_credit`.
 
@@ -144,11 +149,13 @@ Casos obrigatórios (cada um é um caminho de liberação/aplicação):
 2. **Cobertura parcial individual** — reserva pending criada, cobrança = total − crédito.
 3. **Cobertura 100% individual** — débito confirmed, ordem paid, sem Asaas.
 4. **Regerar individual** — idempotente, não duplica reserva.
-5. **Multi-ordem sem cascade** — gerar PIX de 2 ordens do mesmo cliente com crédito; ambas as cobranças vivas; crédito **não** aplicado duas vezes (saldo esgota na 1ª).
-6. **Combinado regerado, mesmo conjunto** — reusa, não duplica reserva (regressão JANE).
-7. **Combinado regerado, conjunto mudou** — libera o anterior, cria novo, 1 reserva ativa.
-8. **Saldo negativo → clamp** — com dado negativo forçado, cobrança = total (nunca > total) (regressão MILENA).
-9. **Confirmação** — pagar PIX confirma o débito (pending→confirmed) e o saldo reflete.
+5. **Multi-ordem individual coexiste** — gerar PIX de 2 ordens diferentes do mesmo cliente; **ambas as cobranças ficam vivas** (não há sobreposição, nenhuma cancela a outra); crédito **não** aplicado duas vezes (saldo esgota na 1ª). Regressão Sarah (7 abertas).
+6. **Combinado cancela individuais sobrepostos** — com individual vivo do pedido A, gerar combinado que inclui A → o individual de A é cancelado e sua reserva liberada.
+7. **Individual cancela combinado sobreposto (a "volta")** — com combinado vivo cobrindo [A,B,C], gerar individual de A → o combinado é cancelado, reserva liberada; B e C seguem pagáveis (regeráveis).
+8. **Combinado regerado, mesmo conjunto** — reusa, não duplica reserva (regressão JANE).
+9. **Combinado regerado, conjunto mudou** — libera o anterior, cria novo, 1 reserva ativa.
+10. **Saldo negativo → clamp** — com dado negativo forçado, cobrança = total (nunca > total) (regressão MILENA).
+11. **Confirmação** — pagar PIX confirma o débito (pending→confirmed) e o saldo reflete.
 
 UI: abrir portal no browser, gerar PIX individual e "pagar tudo", validar valores exibidos (saldo, crédito aplicado, cobrança) em sandbox.
 
@@ -157,7 +164,7 @@ UI: abrir portal no browser, gerar PIX individual e "pagar tudo", validar valore
 ## 7. Ordem de execução
 
 1. Escrever testes (§6) — TDD, falham primeiro.
-2. Implementar §3.1–3.5.
+2. Implementar §3.1–3.6.
 3. Rodar suíte + validar UI no browser em sandbox.
 4. Migração de dados §5 em prod (`BEGIN;…COMMIT;` com pré-check).
 5. Deploy via GitHub Actions (push em `main`).
@@ -168,6 +175,5 @@ UI: abrir portal no browser, gerar PIX individual e "pagar tudo", validar valore
 ## 8. Fora de escopo
 
 - Job de expiração de reserva (§4, limitação aceita).
-- Cancelar cobranças-irmãs no confirm (§3.6 opcional).
 - Refino da aba Créditos do admin além de `list_balances` refletir saldo disponível.
 - Problema de 429 do Asaas (rastreado à parte — throttle já existe via `ASAAS_MAX_RPS`).
