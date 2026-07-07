@@ -2,10 +2,10 @@
 
 Lançamentos:
   - credit (confirmed): gerado no cancelamento de pacote pago.
-  - debit (pending):    reserva ao gerar PIX com crédito; não conta no saldo.
+  - debit (pending):    reserva ao gerar PIX com crédito; abate o saldo disponível.
   - debit (confirmed):  abate efetivo (PIX pago ou cobertura total sem PIX).
 
-Saldo = SUM(credit confirmed) − SUM(debit confirmed). Fonte única de verdade.
+Saldo = SUM(credit confirmed) − SUM(debit confirmed) − SUM(debit pending). Fonte única de verdade.
 """
 from __future__ import annotations
 
@@ -36,13 +36,18 @@ def get_balance(cliente_id: str) -> float:
     sb = _client()
     rows = sb.select_all(
         "creditos",
-        columns="tipo,valor",
-        filters=[("cliente_id", "eq", cliente_id), ("status", "eq", "confirmed")],
+        columns="tipo,valor,status",
+        filters=[("cliente_id", "eq", cliente_id),
+                 ("status", "in", ["confirmed", "pending"])],
     )
     total = 0.0
     for r in rows or []:
         v = float(r.get("valor") or 0)
-        total += v if r.get("tipo") == "credit" else -v
+        if r.get("tipo") == "credit":
+            if r.get("status") == "confirmed":   # créditos só contam confirmados
+                total += v
+        else:                                    # débito: pending E confirmed reservam/abatem
+            total -= v
     return round(total, 2)
 
 
@@ -61,8 +66,8 @@ def list_balances() -> List[Dict[str, Any]]:
     sb = _client()
     rows = sb.select_all(
         "creditos",
-        columns="cliente_id,tipo,valor,cliente:cliente_id(nome,celular)",
-        filters=[("status", "eq", "confirmed")],
+        columns="cliente_id,tipo,valor,status,cliente:cliente_id(nome,celular)",
+        filters=[("status", "in", ["confirmed", "pending"])],
     )
     agg: Dict[str, Dict[str, Any]] = {}
     for r in rows or []:
@@ -77,7 +82,10 @@ def list_balances() -> List[Dict[str, Any]]:
             "saldo": 0.0,
         })
         v = float(r.get("valor") or 0)
-        entry["saldo"] += v if r.get("tipo") == "credit" else -v
+        if r.get("tipo") == "credit":
+            entry["saldo"] += v if r.get("status") == "confirmed" else 0.0
+        else:
+            entry["saldo"] -= v
     result = [
         {**e, "saldo": round(e["saldo"], 2)}
         for e in agg.values()
@@ -166,6 +174,16 @@ def get_applied_credit(pagamento_id: str) -> float:
     """Valor do débito (pending ou confirmed) vinculado a pagamento_id, ou 0.0."""
     sb = _client()
     found = _existing_debit(sb, pagamento_id, None)
+    if not found:
+        return 0.0
+    rows = sb.select("creditos", columns="valor", filters=[("id", "eq", found["id"])], limit=1)
+    return float(rows[0].get("valor") or 0) if isinstance(rows, list) and rows else 0.0
+
+
+def get_applied_credit_by_asaas(asaas_payment_id: str) -> float:
+    """Valor do débito (pending ou confirmed) vinculado a asaas_payment_id, ou 0.0."""
+    sb = _client()
+    found = _existing_debit(sb, None, asaas_payment_id)
     if not found:
         return 0.0
     rows = sb.select("creditos", columns="valor", filters=[("id", "eq", found["id"])], limit=1)

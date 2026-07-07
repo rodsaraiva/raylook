@@ -36,6 +36,8 @@ class _FakeSb:
             pid = dict((f[0], f[2]) for f in (filters or [])).get("id")
             self.paid.append(pid)
         return []
+    def select_all(self, table, columns=None, filters=None, order=None):
+        return []
 
 
 @pytest.fixture
@@ -67,8 +69,8 @@ def test_combined_partial_credit(env, monkeypatch):
     cs.add_credit("C1", 50.0, descricao="seed")
     monkeypatch.setattr(ps, "get_client_orders", lambda cid: _orders(120.0, 80.0))
     calls = []
-    monkeypatch.setattr(ps, "_cancel_other_open_charges",
-                        lambda cid, keep_pagamento_ids: calls.append((cid, list(keep_pagamento_ids))))
+    monkeypatch.setattr(ps, "_supersede_overlapping_charges",
+                        lambda cid, order_ids, **kw: calls.append((cid, sorted(order_ids))))
 
     out = ps.create_combined_pix("C1")
 
@@ -77,8 +79,8 @@ def test_combined_partial_credit(env, monkeypatch):
     assert out["cobranca"] == 150.0
     assert asaas.created == [150.0]            # Asaas cobrado só pela diferença
     assert out.get("pago_com_credito") is not True
-    # débito PENDING criado de verdade -> não conta no saldo ainda
-    assert cs.get_balance("C1") == 50.0
+    # reserva pending de 50 abate o saldo
+    assert cs.get_balance("C1") == 0.0
     ledger = cs.get_ledger("C1")
     pend = [e for e in ledger if e["tipo"] == "debit" and e["status"] == "pending"]
     assert len(pend) == 1 and pend[0]["valor"] == 50.0
@@ -91,8 +93,8 @@ def test_combined_full_coverage(env, monkeypatch):
     cs.add_credit("C1", 300.0, descricao="seed")
     monkeypatch.setattr(ps, "get_client_orders", lambda cid: _orders(120.0, 80.0))
     calls = []
-    monkeypatch.setattr(ps, "_cancel_other_open_charges",
-                        lambda cid, keep_pagamento_ids: calls.append((cid, list(keep_pagamento_ids))))
+    monkeypatch.setattr(ps, "_supersede_overlapping_charges",
+                        lambda cid, order_ids, **kw: calls.append((cid, sorted(order_ids))))
 
     out = ps.create_combined_pix("C1")
 
@@ -111,8 +113,8 @@ def test_combined_no_credit(env, monkeypatch):
     asaas, fake, real = env
     monkeypatch.setattr(ps, "get_client_orders", lambda cid: _orders(120.0))
     calls = []
-    monkeypatch.setattr(ps, "_cancel_other_open_charges",
-                        lambda cid, keep_pagamento_ids: calls.append((cid, list(keep_pagamento_ids))))
+    monkeypatch.setattr(ps, "_supersede_overlapping_charges",
+                        lambda cid, order_ids, **kw: calls.append((cid, sorted(order_ids))))
 
     out = ps.create_combined_pix("C1")
 
@@ -122,8 +124,8 @@ def test_combined_no_credit(env, monkeypatch):
     assert asaas.created == [120.0]
     # nenhum débito criado quando não há crédito
     assert [e for e in cs.get_ledger("C1") if e["tipo"] == "debit"] == []
-    # sem crédito aplicado → não serializa
-    assert calls == []
+    # supersede roda mesmo sem crédito aplicado (evita duplo pagamento)
+    assert calls == [("C1", ["P0"])]
 
 
 class _FakeSbIndiv:
@@ -147,6 +149,8 @@ class _FakeSbIndiv:
         return []
     def update(self, table, payload, filters=None):
         self.updates.append((table, payload))
+        return []
+    def select_all(self, table, columns=None, filters=None, order=None):
         return []
 
 
@@ -216,7 +220,7 @@ def _make_cancel_env(tmp_path, monkeypatch, pagamentos=None, states=None):
     return real, fake, asaas, deleted
 
 
-def test_cancel_individual_charge(tmp_path, monkeypatch):
+def test_supersede_cancels_individual_in_target(tmp_path, monkeypatch):
     real, fake, asaas, _ = _make_cancel_env(
         tmp_path, monkeypatch,
         pagamentos=[{"id": "PA", "provider_payment_id": "pay_old", "status": "sent",
@@ -225,18 +229,16 @@ def test_cancel_individual_charge(tmp_path, monkeypatch):
     cs.add_credit("C1", 100.0, descricao="seed")
     cs.add_pending_debit("C1", 30.0, pagamento_id="PA")
 
-    ps._cancel_other_open_charges("C1", keep_pagamento_ids=[])
+    ps._supersede_overlapping_charges("C1", order_ids={"PA"})
 
     assert "pay_old" in asaas.cancelled
-    # pagamento resetado
     row = [r for r in fake._pagamentos if r["id"] == "PA"][0]
     assert row["provider_payment_id"] is None
     assert row["status"] == "created"
-    # débito pending removido de verdade no ledger SQLite
     assert [e for e in cs.get_ledger("C1") if e["tipo"] == "debit"] == []
 
 
-def test_cancel_skips_kept_pagamento(tmp_path, monkeypatch):
+def test_supersede_leaves_nonoverlapping_individual(tmp_path, monkeypatch):
     real, fake, asaas, _ = _make_cancel_env(
         tmp_path, monkeypatch,
         pagamentos=[{"id": "PA", "provider_payment_id": "pay_old", "status": "sent",
@@ -245,51 +247,54 @@ def test_cancel_skips_kept_pagamento(tmp_path, monkeypatch):
     cs.add_credit("C1", 100.0, descricao="seed")
     cs.add_pending_debit("C1", 30.0, pagamento_id="PA")
 
-    ps._cancel_other_open_charges("C1", keep_pagamento_ids=["PA"])
+    # alvo é OUTRO pedido — PA não se sobrepõe → não cancela
+    ps._supersede_overlapping_charges("C1", order_ids={"PB"})
 
     assert asaas.cancelled == []
     row = [r for r in fake._pagamentos if r["id"] == "PA"][0]
-    assert row["provider_payment_id"] == "pay_old"  # não resetado
+    assert row["provider_payment_id"] == "pay_old"
     pend = [e for e in cs.get_ledger("C1") if e["tipo"] == "debit" and e["status"] == "pending"]
-    assert len(pend) == 1  # débito preservado
+    assert len(pend) == 1
 
 
-def test_cancel_other_client_untouched(tmp_path, monkeypatch):
+def test_supersede_other_client_untouched(tmp_path, monkeypatch):
     real, fake, asaas, _ = _make_cancel_env(
         tmp_path, monkeypatch,
         pagamentos=[{"id": "PA", "provider_payment_id": "pay_old", "status": "sent",
                      "venda": {"cliente_id": "C2"}}],
     )
-    ps._cancel_other_open_charges("C1", keep_pagamento_ids=[])
+    ps._supersede_overlapping_charges("C1", order_ids={"PA"})
     assert asaas.cancelled == []
 
 
-def test_cancel_combined_charge(tmp_path, monkeypatch):
+def test_supersede_cancels_overlapping_combined(tmp_path, monkeypatch):
     real, fake, asaas, deleted = _make_cancel_env(
         tmp_path, monkeypatch,
         states=[{"key": "combined_pix_payX",
-                 "payload_json": {"pagamento_ids": ["PB"], "cliente_id": "C1"}}],
+                 "payload_json": {"pagamento_ids": ["PB", "PC"], "cliente_id": "C1"}}],
     )
     cs.add_credit("C1", 100.0, descricao="seed")
     cs.add_pending_debit("C1", 60.0, asaas_payment_id="payX")
 
-    ps._cancel_other_open_charges("C1", keep_pagamento_ids=[])
+    # alvo inclui PB → sobrepõe o combinado → cancela
+    ps._supersede_overlapping_charges("C1", order_ids={"PB"})
 
     assert "payX" in asaas.cancelled
     assert "combined_pix_payX" in deleted
     assert [e for e in cs.get_ledger("C1") if e["tipo"] == "debit"] == []
 
 
-def test_cancel_combined_skips_when_covers_only_keep(tmp_path, monkeypatch):
+def test_supersede_leaves_disjoint_combined(tmp_path, monkeypatch):
     real, fake, asaas, deleted = _make_cancel_env(
         tmp_path, monkeypatch,
         states=[{"key": "combined_pix_payX",
-                 "payload_json": {"pagamento_ids": ["PB"], "cliente_id": "C1"}}],
+                 "payload_json": {"pagamento_ids": ["PB", "PC"], "cliente_id": "C1"}}],
     )
     cs.add_credit("C1", 100.0, descricao="seed")
     cs.add_pending_debit("C1", 60.0, asaas_payment_id="payX")
 
-    ps._cancel_other_open_charges("C1", keep_pagamento_ids=["PB"])
+    # alvo é PZ, sem sobreposição → mantém o combinado
+    ps._supersede_overlapping_charges("C1", order_ids={"PZ"})
 
     assert asaas.cancelled == []
     assert deleted == []
@@ -297,7 +302,23 @@ def test_cancel_combined_skips_when_covers_only_keep(tmp_path, monkeypatch):
     assert len(pend) == 1
 
 
-def test_cancel_combined_payload_as_json_string(tmp_path, monkeypatch):
+def test_supersede_keeps_own_asaas_id(tmp_path, monkeypatch):
+    real, fake, asaas, deleted = _make_cancel_env(
+        tmp_path, monkeypatch,
+        states=[{"key": "combined_pix_payX",
+                 "payload_json": {"pagamento_ids": ["PB"], "cliente_id": "C1"}}],
+    )
+    cs.add_credit("C1", 100.0, descricao="seed")
+    cs.add_pending_debit("C1", 60.0, asaas_payment_id="payX")
+
+    # keep_asaas_id preserva o próprio combinado mesmo com sobreposição
+    ps._supersede_overlapping_charges("C1", order_ids={"PB"}, keep_asaas_id="payX")
+
+    assert asaas.cancelled == []
+    assert deleted == []
+
+
+def test_supersede_combined_payload_as_json_string(tmp_path, monkeypatch):
     import json
     real, fake, asaas, deleted = _make_cancel_env(
         tmp_path, monkeypatch,
@@ -307,7 +328,7 @@ def test_cancel_combined_payload_as_json_string(tmp_path, monkeypatch):
     cs.add_credit("C1", 100.0, descricao="seed")
     cs.add_pending_debit("C1", 60.0, asaas_payment_id="payY")
 
-    ps._cancel_other_open_charges("C1", keep_pagamento_ids=[])
+    ps._supersede_overlapping_charges("C1", order_ids={"PB"})
 
     assert "payY" in asaas.cancelled
     assert "combined_pix_payY" in deleted
@@ -325,15 +346,15 @@ def test_individual_partial_credit(tmp_path, monkeypatch):
     asaas = FakeAsaas()
     monkeypatch.setattr("integrations.asaas.client.AsaasClient", lambda: asaas)
     calls = []
-    monkeypatch.setattr(ps, "_cancel_other_open_charges",
-                        lambda cid, keep_pagamento_ids: calls.append((cid, list(keep_pagamento_ids))))
+    monkeypatch.setattr(ps, "_supersede_overlapping_charges",
+                        lambda cid, order_ids, **kw: calls.append((cid, sorted(order_ids))))
 
     out = ps.get_or_create_pix("P1", "C1")
 
     assert out["credito_aplicado"] == 50.0
     assert out["cobranca"] == 150.0
     assert asaas.created == [150.0]
-    assert cs.get_balance("C1") == 50.0   # pending não conta
+    assert cs.get_balance("C1") == 0.0   # reserva pending abate o saldo
     pend = [e for e in cs.get_ledger("C1") if e["tipo"] == "debit" and e["status"] == "pending"]
     assert len(pend) == 1 and pend[0]["valor"] == 50.0
     # serialização: cancela outras cobranças mantendo este pagamento
@@ -352,8 +373,8 @@ def test_individual_full_coverage(tmp_path, monkeypatch):
     asaas = FakeAsaas()
     monkeypatch.setattr("integrations.asaas.client.AsaasClient", lambda: asaas)
     calls = []
-    monkeypatch.setattr(ps, "_cancel_other_open_charges",
-                        lambda cid, keep_pagamento_ids: calls.append((cid, list(keep_pagamento_ids))))
+    monkeypatch.setattr(ps, "_supersede_overlapping_charges",
+                        lambda cid, order_ids, **kw: calls.append((cid, sorted(order_ids))))
 
     out = ps.get_or_create_pix("P1", "C1")
 
@@ -380,8 +401,8 @@ def test_individual_reentrancy_does_not_reapply(tmp_path, monkeypatch):
     asaas = FakeAsaas()
     monkeypatch.setattr("integrations.asaas.client.AsaasClient", lambda: asaas)
     calls = []
-    monkeypatch.setattr(ps, "_cancel_other_open_charges",
-                        lambda cid, keep_pagamento_ids: calls.append((cid, list(keep_pagamento_ids))))
+    monkeypatch.setattr(ps, "_supersede_overlapping_charges",
+                        lambda cid, order_ids, **kw: calls.append((cid, sorted(order_ids))))
 
     saldo_before = cs.get_balance("C1")
     out = ps.get_or_create_pix("P1", "C1")
@@ -397,3 +418,87 @@ def test_individual_reentrancy_does_not_reapply(tmp_path, monkeypatch):
     assert len(debits) == 1                    # continua só o débito anterior
     # reentrância (PIX já existente) não aplica crédito novo → não serializa
     assert calls == []
+
+
+def test_apply_credit_clamps_negative_balance(tmp_path, monkeypatch):
+    from app.services.sqlite_service import SQLiteRestClient
+    real = SQLiteRestClient(db_path=str(tmp_path / "clamp.db"))
+    real.insert("clientes", {"id": "C1", "nome": "Ana", "celular": "5511999"})
+    monkeypatch.setattr(cs, "_client", lambda: real)
+    # força saldo negativo: crédito 100, mas dois débitos confirmados de 100
+    cs.add_credit("C1", 100.0, descricao="seed")
+    cs.add_confirmed_debit("C1", 100.0, pagamento_id="D1")
+    cs.add_confirmed_debit("C1", 100.0, pagamento_id="D2")
+    assert cs.get_balance("C1") == -100.0
+
+    saldo, aplicado, cobranca = ps._apply_credit("C1", 204.0)
+    assert saldo == -100.0        # bruto, transparente
+    assert aplicado == 0.0        # nunca aplica crédito negativo
+    assert cobranca == 204.0      # cobra exatamente o total, nunca a mais
+
+
+def test_two_individuals_different_orders_coexist(tmp_path, monkeypatch):
+    # Regressão Sarah (7 abertas): gerar PIX de 2 pedidos distintos não cancela um ao outro.
+    real, fake, asaas, _ = _make_cancel_env(
+        tmp_path, monkeypatch,
+        pagamentos=[
+            {"id": "PA", "provider_payment_id": "pay_a", "status": "sent", "venda": {"cliente_id": "C1"}},
+            {"id": "PB", "provider_payment_id": "pay_b", "status": "sent", "venda": {"cliente_id": "C1"}},
+        ],
+    )
+    # gerar o de PA supersede só PA; PB (sem sobreposição) fica intacto
+    ps._supersede_overlapping_charges("C1", order_ids={"PA"})
+    assert asaas.cancelled == ["pay_a"]     # só o alvo
+    assert "pay_b" not in asaas.cancelled   # o outro pedido segue pagável
+
+
+def test_find_active_combined_exact_match(tmp_path, monkeypatch):
+    real, fake, asaas, _ = _make_cancel_env(
+        tmp_path, monkeypatch,
+        states=[{"key": "combined_pix_payX",
+                 "payload_json": {"pagamento_ids": ["PB", "PC"], "cliente_id": "C1"}}],
+    )
+    assert ps._find_active_combined("C1", {"PB", "PC"}) == "payX"
+    assert ps._find_active_combined("C1", {"PB"}) is None          # subconjunto não reusa
+    assert ps._find_active_combined("C2", {"PB", "PC"}) is None     # outro cliente
+
+
+def test_combined_reuse_does_not_double_reserve(tmp_path, monkeypatch):
+    """create_combined_pix, ao encontrar um combinado ativo cobrindo exatamente os
+    mesmos pedidos, deve re-buscar o PIX no Asaas e NUNCA criar uma nova reserva
+    de crédito — só reconstrói saldo_antes/credito_aplicado a partir do débito já
+    registrado (get_applied_credit_by_asaas)."""
+    real = SQLiteRestClient(db_path=str(tmp_path / "reuse.db"))
+    real.insert("clientes", {"id": "C1", "nome": "Ana", "celular": "5511999"})
+    monkeypatch.setattr(cs, "_client", lambda: real)
+    # reserva já aplicada por uma geração anterior do mesmo combinado
+    cs.add_credit("C1", 50.0, descricao="seed")
+    cs.add_pending_debit("C1", 50.0, asaas_payment_id="payX", descricao="reserva combinada anterior")
+
+    fake = _FakeCancelSb(states=[{"key": "combined_pix_payX",
+                                   "payload_json": {"pagamento_ids": ["P0", "P1"], "cliente_id": "C1"}}])
+    monkeypatch.setattr(ps, "_client", lambda: fake)
+
+    asaas = FakeAsaas()
+    monkeypatch.setattr("integrations.asaas.client.AsaasClient", lambda: asaas)
+
+    # mesmos pedidos (P0, P1) do combinado ativo -> _find_active_combined deve reusar "payX"
+    monkeypatch.setattr(ps, "get_client_orders", lambda cid: _orders(120.0, 80.0))
+
+    out = ps.create_combined_pix("C1")
+
+    assert out["asaas_id"] == "payX"
+    assert out["credito_aplicado"] == 50.0
+    assert out["saldo_antes"] == 50.0     # get_balance (0, já reservado) + credito_ja (50)
+    assert out["cobranca"] == 150.0       # 200 - 50
+    assert out["pago_com_credito"] is False
+    assert out["pix_payload"] == "PIXPAYLOAD"
+    assert out["payment_link"] == "http://link"
+    assert asaas.created == []            # não criou PIX novo — só re-buscou o existente
+
+    # nenhuma nova reserva: ledger continua com exatamente o débito seedado
+    debits = [e for e in cs.get_ledger("C1") if e["tipo"] == "debit"]
+    assert len(debits) == 1
+    assert debits[0]["valor"] == 50.0
+    assert debits[0]["status"] == "pending"
+    assert cs.get_balance("C1") == 0.0     # saldo pós-reserva permanece inalterado

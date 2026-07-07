@@ -41,7 +41,7 @@ from fastapi.responses import JSONResponse
 from app.services import credit_service
 from app.services.supabase_service import SupabaseRestClient
 from app.services.whatsapp_domain_service import ALLOWED_QTY
-from app.sessions import session_for_title
+from app.sessions import accumulate_session_for_title, session_for_title
 
 
 def _role_from(request: Request) -> str:
@@ -866,6 +866,26 @@ async def advance_package(pacote_id: str, request: Request, to: Optional[str] = 
         return {"status": "ok", "previous": previous, "new_state": state, "steps": steps}
 
     if state == "aberto":
+        # Sessão acúmulo (Bernardo): o resumo aberto NÃO pode ser fechado pelo
+        # caminho ingênuo (só marcar closed) — isso não materializa pacote_clientes
+        # e trava em "Aguardando Pagamento" sem cobrança (bug PAC015/0707). Delega
+        # ao close_accumulated, que congela os votos num pacote com membros.
+        enquete_id = pkg.get("enquete_id")
+        titulo = None
+        if enquete_id:
+            enq = client.select("enquetes", filters=[("id", "eq", enquete_id)],
+                                single=True) or {}
+            titulo = enq.get("titulo")
+        if enquete_id and accumulate_session_for_title(titulo):
+            from app.services.whatsapp_domain_service import PackageService
+            result = PackageService(client).close_accumulated(enquete_id)
+            if not isinstance(result, dict) or result.get("status") != "ok":
+                raise HTTPException(
+                    400,
+                    f"Não foi possível fechar a sessão: {(result or {}).get('status', 'erro')}",
+                )
+            return {"status": "ok", "previous": "aberto", "new_state": "fechado",
+                    "pacote_id": result.get("pacote_id")}
         client.update("pacotes",
                       {"status": "closed", "closed_at": now},
                       filters=[("id", "eq", pacote_id)])
@@ -878,10 +898,19 @@ async def advance_package(pacote_id: str, request: Request, to: Optional[str] = 
 
     if state == "fechado":
         # Aprova o pacote + cria vendas/pagamentos pros pacote_clientes existentes
+        pcs = client.select("pacote_clientes", filters=[("pacote_id", "eq", pacote_id)]) or []
+        # Defesa: aprovar sem membros geraria 0 cobrança e travaria em "Aguardando
+        # Pagamento" (bug PAC015/0707). Pacote fechado com peças mas sem membros =
+        # foi fechado pelo caminho errado (resumo aberto avançado no fluxo genérico).
+        if not pcs and int(pkg.get("total_qty") or 0) > 0:
+            raise HTTPException(
+                400,
+                "Pacote fechado sem membros (pacote_clientes). Refaça o fechamento "
+                "pela sessão para materializar os participantes antes de aprovar.",
+            )
         client.update("pacotes",
                       {"status": "approved", "approved_at": now, "confirmed_by": "simulated@dev"},
                       filters=[("id", "eq", pacote_id)])
-        pcs = client.select("pacote_clientes", filters=[("pacote_id", "eq", pacote_id)]) or []
         produto_id = None
         if pkg.get("enquete_id"):
             enq = client.select("enquetes",

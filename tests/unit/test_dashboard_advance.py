@@ -34,6 +34,44 @@ def test_advance_open_to_closed(fake_client):
     assert pkg["closed_at"] == fake.now_iso()
 
 
+def test_advance_open_accumulate_session_delegates_to_close(fake_client, monkeypatch):
+    """Raiz: aberto→fechado no resumo aberto de sessão acúmulo (Bernardo) deve
+    delegar a close_accumulated (materializa pacote_clientes) em vez de só marcar
+    closed sem membros — que gerava o ghost PAC015/0707."""
+    client, fake = fake_client
+    fake.tables["pacotes"].append({
+        "id": "p1", "status": "open", "sequence_no": 0,
+        "enquete_id": "e1", "total_qty": 32, "participants_count": 2,
+    })
+    fake.tables["enquetes"].append({"id": "e1", "titulo": "Lote Bernardo", "produto_id": "prod-1"})
+    called = {}
+
+    def fake_close(self, enquete_id):
+        called["enquete_id"] = enquete_id
+        return {"status": "ok", "pacote_id": "new-pkg", "total_qty": 32, "participants": 2}
+
+    monkeypatch.setattr(
+        "app.services.whatsapp_domain_service.PackageService.close_accumulated", fake_close)
+    res = client.post("/api/dashboard/packages/p1/advance")
+    assert res.status_code == 200
+    assert called.get("enquete_id") == "e1"
+    # Delegou: NÃO marcou o resumo aberto como closed pelo caminho ingênuo.
+    assert fake.tables["pacotes"][0]["status"] == "open"
+
+
+def test_advance_open_non_session_still_closes_naively(fake_client):
+    """Enquete comum (não-sessão): aberto→fechado mantém o marca-closed simples."""
+    client, fake = fake_client
+    fake.tables["pacotes"].append({
+        "id": "p1", "status": "open", "enquete_id": "e1", "sequence_no": 0,
+    })
+    fake.tables["enquetes"].append({"id": "e1", "titulo": "Camisa lisa", "produto_id": "prod-1"})
+    res = client.post("/api/dashboard/packages/p1/advance")
+    assert res.status_code == 200
+    assert res.json()["new_state"] == "fechado"
+    assert fake.tables["pacotes"][0]["status"] == "closed"
+
+
 def test_advance_closed_creates_vendas_and_pagamentos(fake_client):
     """fechado→confirmado: cria 1 venda + 1 pagamento por pacote_cliente."""
     client, fake = fake_client
@@ -61,6 +99,23 @@ def test_advance_closed_creates_vendas_and_pagamentos(fake_client):
     for pag in fake.tables["pagamentos"]:
         assert pag["status"] == "created"
         assert pag.get("payment_link") is None
+
+
+def test_advance_closed_sem_membros_com_votos_recusa(fake_client):
+    """Defesa: fechado→confirmado num pacote sem pacote_clientes mas com total_qty>0
+    NÃO pode aprovar gerando 0 cobrança (bug PAC015/0707). Deve recusar com 400."""
+    client, fake = fake_client
+    fake.tables["pacotes"].append({
+        "id": "p1", "status": "closed", "enquete_id": "e1",
+        "total_qty": 69, "participants_count": 16, "sequence_no": 0,
+    })
+    fake.tables["enquetes"].append({"id": "e1", "produto_id": "prod-1"})
+    # Sem pacote_clientes.
+    res = client.post("/api/dashboard/packages/p1/advance")
+    assert res.status_code == 400
+    assert "membro" in res.json()["detail"].lower()
+    assert len(fake.tables["vendas"]) == 0
+    assert fake.tables["pacotes"][0]["status"] == "closed"
 
 
 def test_advance_confirmado_marks_pagamentos_paid(fake_client):

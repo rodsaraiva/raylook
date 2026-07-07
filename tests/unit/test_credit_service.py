@@ -31,11 +31,12 @@ def test_add_credit_idempotent_by_venda(db):
     assert cs.get_balance(cid) == 150.0
 
 
-def test_pending_debit_not_counted(db):
+def test_pending_debit_is_reserved(db):
     _, cid = db
     cs.add_credit(cid, 100.0)
     cs.add_pending_debit(cid, 30.0, pagamento_id="P1")
-    assert cs.get_balance(cid) == 100.0
+    # reserva (pending) abate o saldo disponível
+    assert cs.get_balance(cid) == 70.0
 
 
 def test_confirm_debit_subtracts(db):
@@ -138,6 +139,14 @@ def test_list_balances_positive_only(db):
     assert balances[0]["nome"] == "Ana"
 
 
+def test_list_balances_excludes_pending_reservation(db):
+    _, cid = db
+    cs.add_credit(cid, 100.0)
+    cs.add_pending_debit(cid, 40.0, pagamento_id="P1")
+    balances = cs.list_balances()
+    assert {b["cliente_id"]: b["saldo"] for b in balances} == {cid: 60.0}
+
+
 def test_remove_credit_decreases_balance(db):
     _, cid = db
     cs.add_credit(cid, 100.0, descricao="seed")
@@ -171,3 +180,11 @@ def test_remove_credit_writes_debit_row(db):
     assert float(rows[0]["valor"]) == 25.0
     assert rows[0]["descricao"] == "ajuste"
     assert rows[0]["created_by"] == "admin"
+
+
+def test_get_applied_credit_by_asaas(db):
+    _, cid = db
+    cs.add_credit(cid, 100.0)
+    cs.add_pending_debit(cid, 40.0, asaas_payment_id="pay_x")
+    assert cs.get_applied_credit_by_asaas("pay_x") == 40.0
+    assert cs.get_applied_credit_by_asaas("pay_none") == 0.0
