@@ -461,3 +461,44 @@ def test_find_active_combined_exact_match(tmp_path, monkeypatch):
     assert ps._find_active_combined("C1", {"PB", "PC"}) == "payX"
     assert ps._find_active_combined("C1", {"PB"}) is None          # subconjunto não reusa
     assert ps._find_active_combined("C2", {"PB", "PC"}) is None     # outro cliente
+
+
+def test_combined_reuse_does_not_double_reserve(tmp_path, monkeypatch):
+    """create_combined_pix, ao encontrar um combinado ativo cobrindo exatamente os
+    mesmos pedidos, deve re-buscar o PIX no Asaas e NUNCA criar uma nova reserva
+    de crédito — só reconstrói saldo_antes/credito_aplicado a partir do débito já
+    registrado (get_applied_credit_by_asaas)."""
+    real = SQLiteRestClient(db_path=str(tmp_path / "reuse.db"))
+    real.insert("clientes", {"id": "C1", "nome": "Ana", "celular": "5511999"})
+    monkeypatch.setattr(cs, "_client", lambda: real)
+    # reserva já aplicada por uma geração anterior do mesmo combinado
+    cs.add_credit("C1", 50.0, descricao="seed")
+    cs.add_pending_debit("C1", 50.0, asaas_payment_id="payX", descricao="reserva combinada anterior")
+
+    fake = _FakeCancelSb(states=[{"key": "combined_pix_payX",
+                                   "payload_json": {"pagamento_ids": ["P0", "P1"], "cliente_id": "C1"}}])
+    monkeypatch.setattr(ps, "_client", lambda: fake)
+
+    asaas = FakeAsaas()
+    monkeypatch.setattr("integrations.asaas.client.AsaasClient", lambda: asaas)
+
+    # mesmos pedidos (P0, P1) do combinado ativo -> _find_active_combined deve reusar "payX"
+    monkeypatch.setattr(ps, "get_client_orders", lambda cid: _orders(120.0, 80.0))
+
+    out = ps.create_combined_pix("C1")
+
+    assert out["asaas_id"] == "payX"
+    assert out["credito_aplicado"] == 50.0
+    assert out["saldo_antes"] == 50.0     # get_balance (0, já reservado) + credito_ja (50)
+    assert out["cobranca"] == 150.0       # 200 - 50
+    assert out["pago_com_credito"] is False
+    assert out["pix_payload"] == "PIXPAYLOAD"
+    assert out["payment_link"] == "http://link"
+    assert asaas.created == []            # não criou PIX novo — só re-buscou o existente
+
+    # nenhuma nova reserva: ledger continua com exatamente o débito seedado
+    debits = [e for e in cs.get_ledger("C1") if e["tipo"] == "debit"]
+    assert len(debits) == 1
+    assert debits[0]["valor"] == 50.0
+    assert debits[0]["status"] == "pending"
+    assert cs.get_balance("C1") == 0.0     # saldo pós-reserva permanece inalterado

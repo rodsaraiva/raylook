@@ -180,3 +180,11 @@ def test_remove_credit_writes_debit_row(db):
     assert float(rows[0]["valor"]) == 25.0
     assert rows[0]["descricao"] == "ajuste"
     assert rows[0]["created_by"] == "admin"
+
+
+def test_get_applied_credit_by_asaas(db):
+    _, cid = db
+    cs.add_credit(cid, 100.0)
+    cs.add_pending_debit(cid, 40.0, asaas_payment_id="pay_x")
+    assert cs.get_applied_credit_by_asaas("pay_x") == 40.0
+    assert cs.get_applied_credit_by_asaas("pay_none") == 0.0
