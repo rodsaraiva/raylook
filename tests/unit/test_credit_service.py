@@ -31,11 +31,12 @@ def test_add_credit_idempotent_by_venda(db):
     assert cs.get_balance(cid) == 150.0
 
 
-def test_pending_debit_not_counted(db):
+def test_pending_debit_is_reserved(db):
     _, cid = db
     cs.add_credit(cid, 100.0)
     cs.add_pending_debit(cid, 30.0, pagamento_id="P1")
-    assert cs.get_balance(cid) == 100.0
+    # reserva (pending) abate o saldo disponível
+    assert cs.get_balance(cid) == 70.0
 
 
 def test_confirm_debit_subtracts(db):

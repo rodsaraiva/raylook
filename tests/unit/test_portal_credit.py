@@ -77,8 +77,8 @@ def test_combined_partial_credit(env, monkeypatch):
     assert out["cobranca"] == 150.0
     assert asaas.created == [150.0]            # Asaas cobrado só pela diferença
     assert out.get("pago_com_credito") is not True
-    # débito PENDING criado de verdade -> não conta no saldo ainda
-    assert cs.get_balance("C1") == 50.0
+    # reserva pending de 50 abate o saldo
+    assert cs.get_balance("C1") == 0.0
     ledger = cs.get_ledger("C1")
     pend = [e for e in ledger if e["tipo"] == "debit" and e["status"] == "pending"]
     assert len(pend) == 1 and pend[0]["valor"] == 50.0
@@ -333,7 +333,7 @@ def test_individual_partial_credit(tmp_path, monkeypatch):
     assert out["credito_aplicado"] == 50.0
     assert out["cobranca"] == 150.0
     assert asaas.created == [150.0]
-    assert cs.get_balance("C1") == 50.0   # pending não conta
+    assert cs.get_balance("C1") == 0.0   # reserva pending abate o saldo
     pend = [e for e in cs.get_ledger("C1") if e["tipo"] == "debit" and e["status"] == "pending"]
     assert len(pend) == 1 and pend[0]["valor"] == 50.0
     # serialização: cancela outras cobranças mantendo este pagamento

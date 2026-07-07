@@ -36,13 +36,18 @@ def get_balance(cliente_id: str) -> float:
     sb = _client()
     rows = sb.select_all(
         "creditos",
-        columns="tipo,valor",
-        filters=[("cliente_id", "eq", cliente_id), ("status", "eq", "confirmed")],
+        columns="tipo,valor,status",
+        filters=[("cliente_id", "eq", cliente_id),
+                 ("status", "in", ["confirmed", "pending"])],
     )
     total = 0.0
     for r in rows or []:
         v = float(r.get("valor") or 0)
-        total += v if r.get("tipo") == "credit" else -v
+        if r.get("tipo") == "credit":
+            if r.get("status") == "confirmed":   # créditos só contam confirmados
+                total += v
+        else:                                    # débito: pending E confirmed reservam/abatem
+            total -= v
     return round(total, 2)
 
 
@@ -61,8 +66,8 @@ def list_balances() -> List[Dict[str, Any]]:
     sb = _client()
     rows = sb.select_all(
         "creditos",
-        columns="cliente_id,tipo,valor,cliente:cliente_id(nome,celular)",
-        filters=[("status", "eq", "confirmed")],
+        columns="cliente_id,tipo,valor,status,cliente:cliente_id(nome,celular)",
+        filters=[("status", "in", ["confirmed", "pending"])],
     )
     agg: Dict[str, Dict[str, Any]] = {}
     for r in rows or []:
@@ -77,7 +82,10 @@ def list_balances() -> List[Dict[str, Any]]:
             "saldo": 0.0,
         })
         v = float(r.get("valor") or 0)
-        entry["saldo"] += v if r.get("tipo") == "credit" else -v
+        if r.get("tipo") == "credit":
+            entry["saldo"] += v if r.get("status") == "confirmed" else 0.0
+        else:
+            entry["saldo"] -= v
     result = [
         {**e, "saldo": round(e["saldo"], 2)}
         for e in agg.values()
