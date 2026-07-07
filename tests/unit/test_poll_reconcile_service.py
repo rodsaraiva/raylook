@@ -387,6 +387,28 @@ def test_diff_qty_extracted_from_option_name():
     assert missing[0]["qty"] == 6
 
 
+def test_diff_synthetic_vote_never_extra():
+    """Voto manual (synthetic=1) ausente na WHAPI NÃO deve virar extra.
+
+    A WHAPI perde votos feitos no minuto de criação da enquete; corrigimos
+    inserindo manualmente. Sem esta guarda, o próximo ciclo do reconcile
+    marcava esses votos como out (regressão observada em prod 2026-07-07)."""
+    svc, _ = _make_svc(no_whapi=True)
+    voto = _voto(celular="5511999999999")
+    voto["synthetic"] = 1
+    missing, extra = svc._diff([voto], _whapi_state({}))
+    assert extra == []
+
+
+def test_diff_non_synthetic_vote_still_extra():
+    """Voto normal (synthetic ausente/0) ausente na WHAPI continua extra."""
+    svc, _ = _make_svc(no_whapi=True)
+    voto = _voto(celular="5511999999999")
+    voto["synthetic"] = 0
+    _, extra = svc._diff([voto], _whapi_state({}))
+    assert len(extra) == 1
+
+
 # ── PollReconcileService._mark_vote_removed ───────────────────────────────────
 
 def test_mark_vote_removed_updates_status_to_out():
