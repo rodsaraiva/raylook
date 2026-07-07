@@ -2,10 +2,10 @@
 
 Lançamentos:
   - credit (confirmed): gerado no cancelamento de pacote pago.
-  - debit (pending):    reserva ao gerar PIX com crédito; não conta no saldo.
+  - debit (pending):    reserva ao gerar PIX com crédito; abate o saldo disponível.
   - debit (confirmed):  abate efetivo (PIX pago ou cobertura total sem PIX).
 
-Saldo = SUM(credit confirmed) − SUM(debit confirmed). Fonte única de verdade.
+Saldo = SUM(credit confirmed) − SUM(debit confirmed) − SUM(debit pending). Fonte única de verdade.
 """
 from __future__ import annotations
 

@@ -139,6 +139,14 @@ def test_list_balances_positive_only(db):
     assert balances[0]["nome"] == "Ana"
 
 
+def test_list_balances_excludes_pending_reservation(db):
+    _, cid = db
+    cs.add_credit(cid, 100.0)
+    cs.add_pending_debit(cid, 40.0, pagamento_id="P1")
+    balances = cs.list_balances()
+    assert {b["cliente_id"]: b["saldo"] for b in balances} == {cid: 60.0}
+
+
 def test_remove_credit_decreases_balance(db):
     _, cid = db
     cs.add_credit(cid, 100.0, descricao="seed")
