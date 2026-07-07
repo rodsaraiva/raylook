@@ -103,6 +103,18 @@ Este é o ponto de maior risco da Opção 1; documentado exaustivamente.
 
 ## 5. Migração de dados (one-off)
 
+### 5.0 Auditoria de segurança — nenhum dinheiro perdido (2026-07-07)
+Antes de aprovar a limpeza, auditamos toda a base: para cada cliente, `SUM(debit confirmed) − SUM(credit confirmed)` (o `excesso`). Se algum crédito tivesse virado desconto real mais de uma vez, o `excesso` seria positivo → prejuízo.
+
+Resultado (39 clientes com crédito):
+- **38 clientes com `excesso ≤ 0`** — crédito consumido no máximo uma vez (`0`) ou ainda com saldo a favor (Kionystore −120, Luiza 1062 −36, Leidy 5530 −18). **Zero prejuízo pra Raylook.**
+- **1 exceção — MILENA 6005, `excesso = +138`** — é o sentido OPOSTO de prejuízo: o crédito foi debitado 2× **contra ela** (saldo −138), erro a favor da Raylook. A migração corrige devolvendo pra 0.
+
+Motivo de a dupla aplicação nunca ter virado dinheiro: o bug só duplicava reservas `pending` (JANE 3×, Sarah 2×); `confirm_debit` confirma **uma** por crédito (a do PIX efetivamente pago) e `asaas_sync` pula pedido já pago. As reservas duplicadas nunca tocaram em dinheiro.
+
+**Verificação adicional das órfãs:** todos os pedidos cobertos pelas 6 reservas combinadas órfãs estão `paid`; a órfã individual (Raylook 5793) aponta pra cobrança `cancelled`. Nenhuma está ligada a cobrança viva e não paga → apagar não deixa nada a coletar.
+
+### 5.1 Execução
 Rodar **antes** de subir o item 3.1 (senão as reservas órfãs passam a comer saldo legítimo). Em `BEGIN; … COMMIT;` com pré-checagem. Raylook é isolado (não usa `alana_staging`); validar os `SELECT` de conferência dentro da transação e só dar `COMMIT` se o pré-check zerar.
 
 1. **Apagar as 8 reservas pending órfãs** (enumeradas por id/asaas_id na §1). Pré-check: confirmar que cada cliente tem saldo confirmado 0 e um débito confirmado correspondente antes de apagar.
