@@ -602,11 +602,12 @@ def get_or_create_pix(pagamento_id: str, cliente_id: str) -> Dict[str, Any]:
             "pago_com_credito": False,
         })
 
-    # Nenhuma cobrança Asaas ainda → único ponto onde o crédito é avaliado
+    # Nenhuma cobrança Asaas ainda → único ponto onde o crédito é avaliado.
+    # Supersede PRIMEIRO: cancela um combinado vivo que contenha este pedido e
+    # libera a reserva dele, para o crédito liberado poder ser reaplicado aqui.
+    # (incondicional: evita duplo pagamento mesmo sem crédito aplicado.)
+    _supersede_overlapping_charges(cliente_id, order_ids={pagamento["id"]})
     saldo_antes, credito_aplicado, cobranca = _apply_credit(cliente_id, total)
-
-    if credito_aplicado > 0:
-        _cancel_other_open_charges(cliente_id, keep_pagamento_ids=[pagamento["id"]])
 
     # Crédito cobre 100% → quita sem PIX (pagamento novo, sem cobrança Asaas)
     if cobranca <= 0:
@@ -732,6 +733,33 @@ def _apply_credit(cliente_id: str, total: float):
     return saldo, aplicado, cobranca
 
 
+def _find_active_combined(cliente_id: str, pagamento_ids: set) -> Optional[str]:
+    """Retorna o asaas_id de um combinado ativo do cliente que cobre EXATAMENTE
+    o conjunto pagamento_ids, ou None. Usado para idempotência do 'pagar tudo'."""
+    import json
+    client = _client()
+    states = client.select_all(
+        "app_runtime_state",
+        columns="key,payload_json",
+        filters=[("key", "like", f"{COMBINED_PIX_STATE_PREFIX}%")],
+    ) or []
+    want = set(str(x) for x in pagamento_ids)
+    for st in states:
+        payload = st.get("payload_json") or {}
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except Exception:
+                continue
+        if str(payload.get("cliente_id") or "") != str(cliente_id):
+            continue
+        have = set(str(x) for x in (payload.get("pagamento_ids") or []))
+        if have == want:
+            key = st.get("key") or ""
+            return key[len(COMBINED_PIX_STATE_PREFIX):] or None
+    return None
+
+
 def _supersede_overlapping_charges(cliente_id: str, order_ids, *, keep_asaas_id=None) -> None:
     """Cancela cobranças vivas do cliente cujo conjunto de pedidos se sobrepõe a
     order_ids. Individuais cobrem {próprio pagamento}; combinados cobrem
@@ -840,10 +868,32 @@ def create_combined_pix(cliente_id: str) -> Dict[str, Any]:
 
     from app.services import credit_service
 
-    saldo_antes, credito_aplicado, cobranca = _apply_credit(cliente_id, total)
+    # idempotência: se já há um combinado ativo cobrindo exatamente estes pedidos,
+    # reusa (re-busca o PIX no Asaas) em vez de criar outro e vazar reserva.
+    reuse_asaas_id = _find_active_combined(cliente_id, set(pagamento_ids))
+    if reuse_asaas_id:
+        from integrations.asaas.client import AsaasClient
+        asaas = AsaasClient()
+        pix_data = asaas.get_payment_pix_with_retry(reuse_asaas_id)
+        saldo_antes = credit_service.get_balance(cliente_id)
+        credito_ja = credit_service.get_applied_credit_by_asaas(reuse_asaas_id)
+        pix_payload = pix_data.get("pix_payload") or ""
+        return {
+            "pix_payload": pix_payload,
+            "payment_link": pix_data.get("paymentLink") or "",
+            "qr_code_base64": _generate_qr_base64(pix_payload) if pix_payload else "",
+            "total": total, "item_count": item_count,
+            "saldo_antes": round(saldo_antes + credito_ja, 2),
+            "credito_aplicado": credito_ja,
+            "cobranca": round(total - credito_ja, 2),
+            "pago_com_credito": False, "asaas_id": reuse_asaas_id,
+        }
 
-    if credito_aplicado > 0:
-        _cancel_other_open_charges(cliente_id, keep_pagamento_ids=pagamento_ids)
+    # supersede PRIMEIRO: cancela individuais vivos e combinados anteriores dos
+    # pedidos cobertos (incondicional) e libera as reservas, para o crédito
+    # liberado poder ser reaplicado no novo combinado.
+    _supersede_overlapping_charges(cliente_id, order_ids=pagamento_ids)
+    saldo_antes, credito_aplicado, cobranca = _apply_credit(cliente_id, total)
 
     # Crédito cobre 100% → quita sem PIX
     if cobranca <= 0:

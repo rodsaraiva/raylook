@@ -180,6 +180,16 @@ def get_applied_credit(pagamento_id: str) -> float:
     return float(rows[0].get("valor") or 0) if isinstance(rows, list) and rows else 0.0
 
 
+def get_applied_credit_by_asaas(asaas_payment_id: str) -> float:
+    """Valor do débito (pending ou confirmed) vinculado a asaas_payment_id, ou 0.0."""
+    sb = _client()
+    found = _existing_debit(sb, None, asaas_payment_id)
+    if not found:
+        return 0.0
+    rows = sb.select("creditos", columns="valor", filters=[("id", "eq", found["id"])], limit=1)
+    return float(rows[0].get("valor") or 0) if isinstance(rows, list) and rows else 0.0
+
+
 def _add_debit(
     cliente_id: str,
     valor: float,
