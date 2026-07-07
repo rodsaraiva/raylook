@@ -23,7 +23,7 @@ WHERE tipo = 'debit' AND status = 'confirmed'
     WHERE regexp_replace(celular, '\D', '', 'g') LIKE '%6005'
   );
 
--- PRÉ-CHECK: deve retornar 0 linhas (nenhum saldo negativo, nenhuma reserva pending).
+-- PRÉ-CHECK (visual): deve retornar 0 linhas (nenhum saldo negativo, nenhuma reserva pending).
 SELECT cliente_id,
        SUM(CASE WHEN tipo='credit' THEN valor ELSE -valor END)
          FILTER (WHERE status='confirmed') AS saldo,
@@ -34,5 +34,21 @@ HAVING SUM(CASE WHEN tipo='credit' THEN valor ELSE -valor END)
          FILTER (WHERE status='confirmed') < 0
     OR COUNT(*) FILTER (WHERE status='pending') > 0;
 
--- Se o SELECT acima veio vazio: COMMIT;  senão: ROLLBACK;
+-- GUARD: aborta a transação (auto-ROLLBACK) se sobrar saldo negativo ou reserva
+-- pending. Torna o COMMIT abaixo seguro mesmo se rodado via `psql -f`: só efetiva
+-- estado limpo; qualquer anomalia estoura exceção e desfaz tudo.
+DO $$
+DECLARE bad int;
+BEGIN
+  SELECT count(*) INTO bad FROM (
+    SELECT cliente_id FROM creditos GROUP BY cliente_id
+    HAVING SUM(CASE WHEN tipo='credit' THEN valor ELSE -valor END)
+             FILTER (WHERE status='confirmed') < 0
+        OR COUNT(*) FILTER (WHERE status='pending') > 0
+  ) q;
+  IF bad > 0 THEN
+    RAISE EXCEPTION 'pre-check falhou: % cliente(s) com saldo<0 ou pending remanescente — abortando', bad;
+  END IF;
+END $$;
+
 COMMIT;
