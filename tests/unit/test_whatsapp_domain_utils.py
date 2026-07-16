@@ -70,6 +70,26 @@ def test_qty_from_text(raw, expected):
     assert wds._qty_from_text(raw) == expected
 
 
+@pytest.mark.parametrize("raw,expected", [
+    ("5 peças", 5),
+    ("10", 10),
+    ("Quero 15 itens", 15),
+    ("100 itens", 100),   # cru: não clampa mais
+    ("3", 3),
+    ("sem número", 0),
+    ("", 0),
+    (None, 0),
+])
+def test_raw_qty_from_text(raw, expected):
+    assert wds._raw_qty_from_text(raw) == expected
+
+
+def test_normalize_options_keeps_non_allowed_qty():
+    options = ["5 peças", "10", "3"]
+    result = wds._normalize_options(options)
+    assert [o["qty"] for o in result] == [5, 10, 3]
+
+
 # ── _sanitize_name ─────────────────────────────────────────────────────────
 @pytest.mark.parametrize("raw,expected", [
     ("Ana Silva", "Ana Silva"),
@@ -200,7 +220,7 @@ def test_normalize_options_falls_back_to_optionId():
 def test_normalize_options_string_inputs():
     options = ["3 peças", "6", "100 (inválido)"]
     result = wds._normalize_options(options)
-    assert [o["qty"] for o in result] == [3, 6]
+    assert [o["qty"] for o in result] == [3, 6, 100]
 
 
 def test_normalize_options_not_a_list_returns_empty():

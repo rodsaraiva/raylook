@@ -318,22 +318,49 @@ class TestPollService:
         assert enquete.get("drive_file_id") == "file-xyz"
 
     def test_alternativas_ignoram_opcoes_com_qty_invalido(self):
-        """Opções cujo label não tem qty válido (3/6/9/12) não devem ser inseridas."""
+        """Enquete geral: opções com qty fora de ALLOWED_QTY não são inseridas."""
         sb = FakeSB(_base_tables())
         svc = PollService(sb)
         options = [
             {"option_external_id": "a", "label": "1 unidade", "qty": 1, "position": 0},
             {"option_external_id": "b", "label": "2 unidades", "qty": 2, "position": 1},
         ]
-        event = _make_poll_event(options=options)
+        event = _make_poll_event(title="Enquete normal", options=options)
 
         svc.upsert_poll(event)
 
         alts = sb.tables.get("enquete_alternativas", [])
-        # qty=1 e qty=2 estão fora de ALLOWED_QTY → _qty() retorna 0 → inseridos com qty=0
-        # O serviço insere mesmo assim, mas com qty normalizado para 0
-        # O importante é que a função não estoure
-        assert isinstance(alts, list)
+        assert alts == []
+
+    def test_bernardo_mantem_todas_as_opcoes(self):
+        """Enquete Bernardo: opções fora de ALLOWED_QTY viram alternativas."""
+        sb = FakeSB(_base_tables())
+        svc = PollService(sb)
+        options = [
+            {"option_external_id": "a", "label": "5", "qty": 5, "position": 0},
+            {"option_external_id": "b", "label": "10", "qty": 10, "position": 1},
+        ]
+        event = _make_poll_event(title="Sessão Bernardo", options=options)
+
+        svc.upsert_poll(event)
+
+        alts = sb.tables.get("enquete_alternativas", [])
+        assert sorted(a["qty"] for a in alts) == [5, 10]
+
+    def test_geral_filtra_opcoes_fora_do_allowed(self):
+        """Enquete geral: só qty em ALLOWED_QTY vira alternativa."""
+        sb = FakeSB(_base_tables())
+        svc = PollService(sb)
+        options = [
+            {"option_external_id": "a", "label": "5", "qty": 5, "position": 0},
+            {"option_external_id": "b", "label": "24", "qty": 24, "position": 1},
+        ]
+        event = _make_poll_event(title="Enquete normal", options=options)
+
+        svc.upsert_poll(event)
+
+        alts = sb.tables.get("enquete_alternativas", [])
+        assert [a["qty"] for a in alts] == [24]
 
 
 # ════════════════════════════════════════════════════════════════════════════

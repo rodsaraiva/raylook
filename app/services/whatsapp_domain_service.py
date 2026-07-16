@@ -104,6 +104,12 @@ def _qty_from_text(value: Any) -> int:
     return _qty(int(digits))
 
 
+def _raw_qty_from_text(value: Any) -> int:
+    """Extrai o inteiro do texto SEM restringir a ALLOWED_QTY (0 se ilegível)."""
+    digits = re.sub(r"\D", "", str(value or ""))
+    return int(digits) if digits else 0
+
+
 def _event_key(provider: str, raw_event_id: str, kind: str, suffix: str = "") -> str:
     base = f"{provider}:{raw_event_id}:{kind}"
     return f"{base}:{suffix}" if suffix else base
@@ -150,8 +156,8 @@ def _normalize_options(options: Any) -> List[Dict[str, Any]]:
         else:
             label = str(option).strip()
             option_id = label or str(idx)
-        q = _qty_from_text(label)
-        if q in ALLOWED_QTY and q > 0:
+        q = _raw_qty_from_text(label)
+        if q > 0:
             normalized.append(
                 {
                     "option_external_id": option_id,
@@ -416,14 +422,20 @@ class PollService:
             on_conflict="external_poll_id",
         )
 
+        restrict = accumulate_session_for_title(title) is None
         for option in event.options or []:
+            qty = int(option.get("qty") or 0)
+            if qty <= 0:
+                continue
+            if restrict and qty not in ALLOWED_QTY:
+                continue
             self.client.insert(
                 "enquete_alternativas",
                 {
                     "enquete_id": enquete["id"],
                     "option_external_id": option.get("option_external_id"),
                     "label": option.get("label"),
-                    "qty": _qty(option.get("qty")),
+                    "qty": qty,
                     "position": int(option.get("position") or 0),
                 },
                 upsert=True,
