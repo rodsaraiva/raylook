@@ -387,6 +387,15 @@ def test_diff_qty_extracted_from_option_name():
     assert missing[0]["qty"] == 6
 
 
+def test_diff_qty_extracted_raw_nao_clampa():
+    """qty fora de ALLOWED_QTY (ex.: opção livre Bernardo) sai crua do _diff;
+    quem decide clampar ou não é process_vote (via sessão), não o reconcile."""
+    svc, _ = _make_svc(no_whapi=True)
+    state = _whapi_state({"5 peças": ["5511999999999"]})
+    missing, _ = svc._diff([], state)
+    assert missing[0]["qty"] == 5
+
+
 # ── PollReconcileService._mark_vote_removed ───────────────────────────────────
 
 def test_mark_vote_removed_updates_status_to_out():

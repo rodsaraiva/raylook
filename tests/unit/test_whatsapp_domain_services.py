@@ -668,6 +668,45 @@ class TestVoteService:
         eventos = sb.tables.get("votos_eventos", [])
         assert len(eventos) >= 1
 
+    def test_bernardo_conta_qty_livre(self):
+        """Enquete Bernardo: voto de qty fora de ALLOWED_QTY é gravado cru."""
+        enquete = {**_make_enquete(), "titulo": "Sessão Bernardo"}
+        enquete_with_join = {**enquete, "produtos": _make_produto()}
+        alt = {"id": "alt-5", "enquete_id": _POLL_ID, "qty": 5, "label": "5", "option_external_id": "5"}
+
+        svc, sb = self._make_svc({
+            "enquetes": [enquete_with_join],
+            "enquete_alternativas": [alt],
+            "produtos": [_make_produto()],
+        })
+        event = _make_vote_event(qty=5, option_external_id="5", option_label="5")
+
+        svc.process_vote(event)
+
+        votos = sb.tables.get("votos", [])
+        assert len(votos) == 1
+        assert votos[0]["qty"] == 5
+        assert votos[0]["status"] == "in"
+
+    def test_geral_clampa_qty_nao_permitido(self):
+        """Enquete geral: voto de qty fora de ALLOWED_QTY é clampado pra 0 (out)."""
+        enquete = _make_enquete()  # titulo "Enquete 3 6 9 12" (geral)
+        enquete_with_join = {**enquete, "produtos": _make_produto()}
+
+        svc, sb = self._make_svc({
+            "enquetes": [enquete_with_join],
+            "enquete_alternativas": [],
+            "produtos": [_make_produto()],
+        })
+        event = _make_vote_event(qty=5, option_external_id="5", option_label="5")
+
+        svc.process_vote(event)
+
+        votos = sb.tables.get("votos", [])
+        assert len(votos) == 1
+        assert votos[0]["qty"] == 0
+        assert votos[0]["status"] == "out"
+
 
 # ════════════════════════════════════════════════════════════════════════════
 # SalesService

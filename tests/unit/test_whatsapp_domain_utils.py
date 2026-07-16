@@ -41,7 +41,7 @@ def test_is_lid_or_invalid_phone(raw, is_invalid):
     assert wds._is_lid_or_invalid_phone(raw) == is_invalid
 
 
-# ── _qty / _qty_from_text ──────────────────────────────────────────────────
+# ── _qty ────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("raw,expected", [
     (3, 3), (6, 6), (9, 9), (12, 12), (0, 0),
     (4, 4), (8, 8), (16, 16), (20, 20), (24, 24),
@@ -55,19 +55,6 @@ def test_is_lid_or_invalid_phone(raw, is_invalid):
 ])
 def test_qty_filters_to_allowed_set(raw, expected):
     assert wds._qty(raw) == expected
-
-
-@pytest.mark.parametrize("raw,expected", [
-    ("6 peças", 6),
-    ("9 unidades", 9),
-    ("Quero 12 itens", 12),
-    ("3", 3),
-    ("não tem número", 0),
-    ("100 itens", 0),  # 100 não está em ALLOWED_QTY
-    ("", 0),
-])
-def test_qty_from_text(raw, expected):
-    assert wds._qty_from_text(raw) == expected
 
 
 @pytest.mark.parametrize("raw,expected", [
