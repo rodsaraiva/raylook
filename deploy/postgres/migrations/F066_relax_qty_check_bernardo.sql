@@ -16,8 +16,10 @@
 --
 -- Idempotente (DROP ... IF EXISTS antes de recriar). Todos os valores atuais são
 -- subconjunto dos novos limites, então o ADD CONSTRAINT valida sem rejeitar
--- nenhuma linha existente. Reversível: reponha os CHECK antigos com os mesmos
--- nomes se precisar rollback.
+-- nenhuma linha existente. Reversibilidade: só é seguro repor os CHECK antigos
+-- ENQUANTO não existir qty fora de ALLOWED_QTY gravada; depois que a primeira
+-- alternativa/voto Bernardo com qty livre (ex.: 5) entrar, o rollback exige antes
+-- limpar/migrar essas linhas, senão o ADD CONSTRAINT antigo falha.
 --
 -- Pré-check dos nomes/defs atuais (rodar antes, informativo):
 --   SELECT conrelid::regclass, conname, pg_get_constraintdef(oid)
