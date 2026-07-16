@@ -377,4 +377,11 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 
 - **Push:** não empurrar nada sem aprovação explícita do usuário (branch `feat/enquete-bernardo-opcoes-livres`).
 - **Ordem:** Task 1 deixa o sistema consistente (criação de enquete correta; voto Bernardo ainda não contabilizado). Task 2 completa a ponta de voto.
-- **Sem migration:** nenhuma mudança de schema — `enquete_alternativas`/`votos` já aceitam qualquer `qty` inteiro.
+- **Migration necessária (descoberta na execução):** o spec errou ao dizer "sem
+  migration". `enquete_alternativas`/`votos`/`votos_eventos` tinham CHECK de banco
+  `qty IN (3,4,…,24)` que rejeitava as opções/votos livres do Bernardo (os testes
+  com FakeSB não pegam constraint de banco). Corrigido pela migration
+  `deploy/postgres/migrations/F066_relax_qty_check_bernardo.sql` (qty>0 /
+  qty>=0), + schemas canônicos, aplicada no prod. Dev local SQLite antigo
+  (`data/raylook.db`) precisa recriar pra pegar o CHECK novo (SQLite não faz
+  ALTER de CHECK); DB novo já nasce correto.
