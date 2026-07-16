@@ -41,7 +41,7 @@ def test_is_lid_or_invalid_phone(raw, is_invalid):
     assert wds._is_lid_or_invalid_phone(raw) == is_invalid
 
 
-# ── _qty / _qty_from_text ──────────────────────────────────────────────────
+# ── _qty ────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("raw,expected", [
     (3, 3), (6, 6), (9, 9), (12, 12), (0, 0),
     (4, 4), (8, 8), (16, 16), (20, 20), (24, 24),
@@ -58,16 +58,23 @@ def test_qty_filters_to_allowed_set(raw, expected):
 
 
 @pytest.mark.parametrize("raw,expected", [
-    ("6 peças", 6),
-    ("9 unidades", 9),
-    ("Quero 12 itens", 12),
+    ("5 peças", 5),
+    ("10", 10),
+    ("Quero 15 itens", 15),
+    ("100 itens", 100),   # cru: não clampa mais
     ("3", 3),
-    ("não tem número", 0),
-    ("100 itens", 0),  # 100 não está em ALLOWED_QTY
+    ("sem número", 0),
     ("", 0),
+    (None, 0),
 ])
-def test_qty_from_text(raw, expected):
-    assert wds._qty_from_text(raw) == expected
+def test_raw_qty_from_text(raw, expected):
+    assert wds._raw_qty_from_text(raw) == expected
+
+
+def test_normalize_options_keeps_non_allowed_qty():
+    options = ["5 peças", "10", "3"]
+    result = wds._normalize_options(options)
+    assert [o["qty"] for o in result] == [5, 10, 3]
 
 
 # ── _sanitize_name ─────────────────────────────────────────────────────────
@@ -200,7 +207,7 @@ def test_normalize_options_falls_back_to_optionId():
 def test_normalize_options_string_inputs():
     options = ["3 peças", "6", "100 (inválido)"]
     result = wds._normalize_options(options)
-    assert [o["qty"] for o in result] == [3, 6]
+    assert [o["qty"] for o in result] == [3, 6, 100]
 
 
 def test_normalize_options_not_a_list_returns_empty():

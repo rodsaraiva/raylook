@@ -97,11 +97,10 @@ def _qty(value: Any) -> int:
     return v if v in ALLOWED_QTY else 0
 
 
-def _qty_from_text(value: Any) -> int:
+def _raw_qty_from_text(value: Any) -> int:
+    """Extrai o inteiro do texto SEM restringir a ALLOWED_QTY (0 se ilegível)."""
     digits = re.sub(r"\D", "", str(value or ""))
-    if not digits:
-        return 0
-    return _qty(int(digits))
+    return int(digits) if digits else 0
 
 
 def _event_key(provider: str, raw_event_id: str, kind: str, suffix: str = "") -> str:
@@ -150,8 +149,8 @@ def _normalize_options(options: Any) -> List[Dict[str, Any]]:
         else:
             label = str(option).strip()
             option_id = label or str(idx)
-        q = _qty_from_text(label)
-        if q in ALLOWED_QTY and q > 0:
+        q = _raw_qty_from_text(label)
+        if q > 0:
             normalized.append(
                 {
                     "option_external_id": option_id,
@@ -237,7 +236,7 @@ def normalize_webhook_events(
             for result in results:
                 if str((result or {}).get("id")) == option_external_id:
                     option_label = str((result or {}).get("name") or "").strip() or None
-                    qty = _qty_from_text(option_label)
+                    qty = _raw_qty_from_text(option_label)
                     break
 
         raw_from = trigger.get("from")
@@ -324,7 +323,7 @@ def normalize_webhook_events(
                 if isinstance(opt, dict):
                     opt_name = str(opt.get("name") or "").strip()
                     if opt_name:
-                        q = _qty_from_text(opt_name)
+                        q = _raw_qty_from_text(opt_name)
                         if q > qty:
                             qty = q
                             option_external_id = opt_name
@@ -337,7 +336,7 @@ def normalize_webhook_events(
                 if selected_options and context_options:
                     for idx, ctx_opt in enumerate(context_options):
                         opt_name = str(ctx_opt.get("optionName") or ctx_opt.get("name") or "").strip()
-                        q = _qty_from_text(opt_name)
+                        q = _raw_qty_from_text(opt_name)
                         if q > 0:
                             qty = q
                             option_external_id = opt_name
@@ -416,14 +415,20 @@ class PollService:
             on_conflict="external_poll_id",
         )
 
+        restrict = accumulate_session_for_title(title) is None
         for option in event.options or []:
+            qty = int(option.get("qty") or 0)
+            if qty <= 0:
+                continue
+            if restrict and qty not in ALLOWED_QTY:
+                continue
             self.client.insert(
                 "enquete_alternativas",
                 {
                     "enquete_id": enquete["id"],
                     "option_external_id": option.get("option_external_id"),
                     "label": option.get("label"),
-                    "qty": _qty(option.get("qty")),
+                    "qty": qty,
                     "position": int(option.get("position") or 0),
                 },
                 upsert=True,
@@ -931,7 +936,8 @@ class VoteService:
                 {"nome": _sanitize_name(event.voter_name), "celular": event.voter_phone},
                 on_conflict="celular",
             )
-        qty = _qty(event.qty)
+        restrict = accumulate_session_for_title(poll.get("titulo")) is None
+        qty = _qty(event.qty) if restrict else max(int(event.qty or 0), 0)
         alternatives = self.client.select(
             "enquete_alternativas",
             columns="id,qty,label,option_external_id",
