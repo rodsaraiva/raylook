@@ -91,7 +91,7 @@ CREATE TABLE IF NOT EXISTS enquete_alternativas (
     enquete_id text NOT NULL REFERENCES enquetes(id),
     option_external_id text,
     label text NOT NULL,
-    qty integer NOT NULL CHECK (qty IN (3, 4, 6, 8, 9, 12, 16, 20, 24)),
+    qty integer NOT NULL CHECK (qty > 0),  -- F-066: Bernardo aceita qualquer qty; gerais filtram ALLOWED_QTY no app
     position integer NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS enquete_alternativas_enquete_qty_ux
@@ -127,7 +127,7 @@ CREATE TABLE IF NOT EXISTS votos (
     enquete_id text NOT NULL REFERENCES enquetes(id),
     cliente_id text NOT NULL REFERENCES clientes(id),
     alternativa_id text REFERENCES enquete_alternativas(id),
-    qty integer NOT NULL CHECK (qty IN (0, 3, 4, 6, 8, 9, 12, 16, 20, 24)),
+    qty integer NOT NULL CHECK (qty >= 0),  -- F-066: relaxado; 0 = removido/out
     status text NOT NULL DEFAULT 'out' CHECK (status IN ('in', 'out', 'wait')),
     synthetic smallint NOT NULL DEFAULT 0 CHECK (synthetic IN (0, 1)),
     voted_at timestamptz NOT NULL DEFAULT now(),
@@ -146,7 +146,7 @@ CREATE TABLE IF NOT EXISTS votos_eventos (
     enquete_id text NOT NULL REFERENCES enquetes(id),
     cliente_id text NOT NULL REFERENCES clientes(id),
     alternativa_id text REFERENCES enquete_alternativas(id),
-    qty integer NOT NULL CHECK (qty IN (0, 3, 4, 6, 8, 9, 12, 16, 20, 24)),
+    qty integer NOT NULL CHECK (qty >= 0),  -- F-066: relaxado; 0 = removido/out
     action text NOT NULL CHECK (action IN ('vote', 'remove', 'sync')),
     occurred_at timestamptz NOT NULL DEFAULT now(),
     raw_event_id text,

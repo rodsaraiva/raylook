@@ -24,7 +24,7 @@ from app.services.whatsapp_domain_service import (
     WebhookIngestionService,
     _digits,
     _is_lid_or_invalid_phone,
-    _qty_from_text,
+    _raw_qty_from_text,
     _sanitize_name,
 )
 from integrations.whapi import WHAPIClient
@@ -305,7 +305,7 @@ class PollReconcileService:
         whapi_phones: Dict[str, Dict[str, Any]] = {}
         for result in whapi_state.get("results") or []:
             opt_name = str(result.get("name") or "").strip()
-            qty = _qty_from_text(opt_name)
+            qty = _raw_qty_from_text(opt_name)
             for voter_phone in result.get("voters") or []:
                 if _is_lid_or_invalid_phone(voter_phone):
                     logger.warning(
