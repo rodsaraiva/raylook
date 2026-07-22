@@ -39,6 +39,12 @@ def _month_range(month: str) -> tuple[str, str]:
     return f"{month}-01", f"{month}-{last:02d}"
 
 
+def _next_month_prefix(month: str) -> str:
+    y, m = int(month[:4]), int(month[5:7])
+    y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return f"{y:04d}-{m:02d}-01"
+
+
 def _ym(ts: Optional[str]) -> str:
     """'YYYY-MM' de um timestamp em qualquer formato ('...T...' ou '... ...-03')."""
     return (ts or "")[:7]
@@ -107,6 +113,41 @@ def _enrich(qr: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return items
 
 
+def get_reconciliation(month: str, qr: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    if qr is None:
+        qr = _fetch_paid_qr(month)
+    sb = _client()
+    received_ids = [p["id"] for p in qr]
+    received_set = set(received_ids)
+
+    # Quais ids recebidos têm vínculo em pagamentos
+    linked: set = set()
+    for i in range(0, len(received_ids), 200):
+        for r in sb.select_all("pagamentos", columns="provider_payment_id",
+                filters=[("provider_payment_id", "in", received_ids[i:i+200])]) or []:
+            if r.get("provider_payment_id"):
+                linked.add(r["provider_payment_id"])
+    received_no_link = [
+        {"asaas_payment_id": p["id"], "value": float(p.get("value") or 0)}
+        for p in qr if p["id"] not in linked
+    ]
+
+    # Banco paid no mês, com QR, mas ausente na lista de recebidos do Asaas
+    ge = _month_range(month)[0]
+    lt = _next_month_prefix(month)
+    paid_rows = sb.select_all("pagamentos",
+        columns="id,provider_payment_id,paid_at",
+        filters=[("status", "eq", "paid"), ("paid_at", "gte", ge), ("paid_at", "lt", lt)]) or []
+    paid_not_received = [
+        {"pagamento_id": r["id"], "asaas_payment_id": r["provider_payment_id"]}
+        for r in paid_rows
+        if r.get("provider_payment_id")
+        and _ym(r.get("paid_at")) == month
+        and r["provider_payment_id"] not in received_set
+    ]
+    return {"paid_not_received": paid_not_received, "received_no_link": received_no_link}
+
+
 def get_month(month: str) -> Dict[str, Any]:
     qr = _fetch_paid_qr(month)
     fee = fee_per_qr()
@@ -117,6 +158,6 @@ def get_month(month: str) -> Dict[str, Any]:
         "fee_per_qr": fee,
         "total_amount": round(len(qr) * fee, 2),
         "items": _enrich(qr),
-        "reconciliation": {"paid_not_received": [], "received_no_link": []},
+        "reconciliation": get_reconciliation(month, qr),
         "closures": [],
     }

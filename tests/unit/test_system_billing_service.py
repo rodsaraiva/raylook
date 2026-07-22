@@ -68,3 +68,46 @@ def test_get_month_enriches_with_client_and_order(db, monkeypatch):
     item = out["items"][0]
     assert item["cliente_nome"] == "Ana R."
     assert item["pedido_desc"] == "Vestido · 3 pç"
+
+
+def _make_venda_parents(db):
+    """FKs de vendas (pacote_id/cliente_id/produto_id) são reais no SQLite
+    (PRAGMA foreign_keys=ON) — cria a cadeia mínima produtos→clientes→enquetes→pacotes."""
+    prod = db.insert("produtos", {"nome": "Vestido", "valor_unitario": 71.0})[0]
+    cli = db.insert("clientes", {"nome": "Cliente Teste", "celular": "5511999990000"})[0]
+    enq = db.insert("enquetes", {"external_poll_id": f"poll_{cli['id']}",
+        "produto_id": prod["id"], "titulo": "Enquete", "status": "open"})[0]
+    pacote = db.insert("pacotes", {"enquete_id": enq["id"], "sequence_no": 1,
+        "status": "approved"})[0]
+    return pacote["id"], cli["id"], prod["id"]
+
+
+def test_reconciliation_flags_paid_in_bank_not_in_asaas(db, monkeypatch):
+    # banco diz paid com QR, mas o Asaas não devolve esse id como pago (caso SABRINA)
+    pacote_id, cliente_id, produto_id = _make_venda_parents(db)
+    venda = db.insert("vendas", {"pacote_id": pacote_id, "cliente_id": cliente_id,
+        "produto_id": produto_id, "qty": 6, "unit_price": 71, "subtotal": 426,
+        "total_amount": 426, "status": "approved"})[0]
+    db.insert("pagamentos", {"venda_id": venda["id"], "provider": "asaas",
+        "provider_payment_id": "pay_ghost", "status": "paid",
+        "paid_at": "2026-07-18T09:36:43Z"})
+    monkeypatch.setattr(sb, "_asaas", lambda: FakeAsaas([_pay("pay_real", 213.0)]))
+    out = sb.get_month("2026-07")
+    rec = out["reconciliation"]
+    # pay_ghost: banco paid, ausente no Asaas → paid_not_received
+    assert any(r["asaas_payment_id"] == "pay_ghost" for r in rec["paid_not_received"])
+    # pay_real: no Asaas mas sem vínculo no banco → received_no_link
+    assert any(r["asaas_payment_id"] == "pay_real" for r in rec["received_no_link"])
+
+
+def test_reconciliation_clean_when_all_match(db, monkeypatch):
+    pacote_id, cliente_id, produto_id = _make_venda_parents(db)
+    venda = db.insert("vendas", {"pacote_id": pacote_id, "cliente_id": cliente_id,
+        "produto_id": produto_id, "qty": 3, "unit_price": 71, "subtotal": 213,
+        "total_amount": 213, "status": "approved"})[0]
+    db.insert("pagamentos", {"venda_id": venda["id"], "provider": "asaas",
+        "provider_payment_id": "pay_ok", "status": "paid",
+        "paid_at": "2026-07-10T10:00:00Z"})
+    monkeypatch.setattr(sb, "_asaas", lambda: FakeAsaas([_pay("pay_ok", 213.0)]))
+    rec = sb.get_month("2026-07")["reconciliation"]
+    assert rec["paid_not_received"] == [] and rec["received_no_link"] == []
