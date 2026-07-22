@@ -148,7 +148,62 @@ def get_reconciliation(month: str, qr: Optional[List[Dict[str, Any]]] = None) ->
     return {"paid_not_received": paid_not_received, "received_no_link": received_no_link}
 
 
+def _get_closure(month: str) -> Optional[Dict[str, Any]]:
+    rows = _client().select_all("system_billing_closures",
+        filters=[("month", "eq", month)]) or []
+    return rows[0] if rows else None
+
+
+def _list_closures() -> List[Dict[str, Any]]:
+    rows = _client().select_all("system_billing_closures",
+        columns="month,qr_count,total_amount,closed_at,closed_by", order="month.desc") or []
+    return rows
+
+
+def _from_snapshot(month: str, closure: Dict[str, Any]) -> Dict[str, Any]:
+    items = _client().select_all("system_billing_items",
+        columns="asaas_payment_id,paid_date,value,cliente_nome,pedido_desc",
+        filters=[("closure_month", "eq", month)], order="paid_date.desc") or []
+    return {
+        "month": month, "status": "closed",
+        "qr_count": int(closure.get("qr_count") or 0),
+        "fee_per_qr": float(closure.get("fee_per_qr") or 0),
+        "total_amount": float(closure.get("total_amount") or 0),
+        "items": [{"paid_at": i.get("paid_date"), "asaas_payment_id": i["asaas_payment_id"],
+                   "value": float(i.get("value") or 0), "cliente_nome": i.get("cliente_nome"),
+                   "pedido_desc": i.get("pedido_desc")} for i in items],
+        "reconciliation": {"paid_not_received": [], "received_no_link": []},
+        "closures": _list_closures(),
+    }
+
+
+def close_month(month: str, by: str) -> Dict[str, Any]:
+    from datetime import datetime, timezone
+    if _get_closure(month):
+        raise ValueError(f"mês {month} já foi fechado")
+    qr = _fetch_paid_qr(month)
+    items = _enrich(qr)
+    fee = fee_per_qr()
+    now = datetime.now(timezone.utc).isoformat()
+    sb = _client()
+    sb.insert("system_billing_closures", {
+        "month": month, "qr_count": len(qr), "fee_per_qr": fee,
+        "total_amount": round(len(qr) * fee, 2), "closed_at": now,
+        "closed_by": by, "generated_at": now,
+    })
+    for it in items:
+        sb.insert("system_billing_items", {
+            "closure_month": month, "asaas_payment_id": it["asaas_payment_id"],
+            "paid_date": it["paid_at"] or now, "value": it["value"],
+            "cliente_nome": it.get("cliente_nome"), "pedido_desc": it.get("pedido_desc"),
+        })
+    return _from_snapshot(month, _get_closure(month))
+
+
 def get_month(month: str) -> Dict[str, Any]:
+    closure = _get_closure(month)
+    if closure:
+        return _from_snapshot(month, closure)
     qr = _fetch_paid_qr(month)
     fee = fee_per_qr()
     return {
@@ -159,5 +214,5 @@ def get_month(month: str) -> Dict[str, Any]:
         "total_amount": round(len(qr) * fee, 2),
         "items": _enrich(qr),
         "reconciliation": get_reconciliation(month, qr),
-        "closures": [],
+        "closures": _list_closures(),
     }
