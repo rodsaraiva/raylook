@@ -111,3 +111,32 @@ def test_reconciliation_clean_when_all_match(db, monkeypatch):
     monkeypatch.setattr(sb, "_asaas", lambda: FakeAsaas([_pay("pay_ok", 213.0)]))
     rec = sb.get_month("2026-07")["reconciliation"]
     assert rec["paid_not_received"] == [] and rec["received_no_link"] == []
+
+
+def test_close_month_freezes_snapshot(db, monkeypatch):
+    monkeypatch.delenv("SYSTEM_BILLING_FEE_PER_QR", raising=False)
+    monkeypatch.setattr(sb, "_asaas", lambda: FakeAsaas([_pay("pay_1", 213.0), _pay("pay_2", 252.0)]))
+    res = sb.close_month("2026-06", by="admin")
+    assert res["qr_count"] == 2 and res["total_amount"] == round(2 * 0.99, 2)
+
+    # relê: vem do snapshot, sem tocar no Asaas (Asaas agora vazio)
+    monkeypatch.setattr(sb, "_asaas", lambda: FakeAsaas([]))
+    out = sb.get_month("2026-06")
+    assert out["status"] == "closed"
+    assert out["qr_count"] == 2
+    assert {i["asaas_payment_id"] for i in out["items"]} == {"pay_1", "pay_2"}
+
+
+def test_close_month_twice_raises(db, monkeypatch):
+    monkeypatch.setattr(sb, "_asaas", lambda: FakeAsaas([_pay("pay_1", 213.0)]))
+    sb.close_month("2026-06", by="admin")
+    with pytest.raises(ValueError):
+        sb.close_month("2026-06", by="admin")
+
+
+def test_closures_listed_in_open_month(db, monkeypatch):
+    monkeypatch.setattr(sb, "_asaas", lambda: FakeAsaas([_pay("pay_1", 213.0)]))
+    sb.close_month("2026-06", by="admin")
+    monkeypatch.setattr(sb, "_asaas", lambda: FakeAsaas([_pay("pay_9", 99.0)]))
+    out = sb.get_month("2026-07")
+    assert any(c["month"] == "2026-06" for c in out["closures"])
