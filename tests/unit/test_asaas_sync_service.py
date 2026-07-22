@@ -499,6 +499,77 @@ async def test_sync_combined_continua_apos_falha_http():
     assert fake_sb.tables["pagamentos"][0]["status"] == "paid"
 
 
+@pytest.mark.asyncio
+async def test_sync_combined_pruna_state_todo_pago_sem_get(monkeypatch):
+    """Combinado com TODOS os pagamentos já paid: não bate no Asaas, confirma
+    débito (idempotente) e deleta o state."""
+    fake_sb = FakeSupabaseClientExt({
+        "pagamentos": [
+            {"id": "p1", "status": "paid"},
+            {"id": "p2", "status": "paid"},
+        ],
+        "app_runtime_state": [
+            {"key": "combined_pix_combo-pago",
+             "payload_json": {"pagamento_ids": ["p1", "p2"]}},
+        ],
+    })
+    asaas = _fake_asaas({})
+
+    confirmed = []
+    import app.services.credit_service as credit_service
+    monkeypatch.setattr(credit_service, "confirm_debit", lambda **kw: confirmed.append(kw))
+
+    result = await svc._sync_combined_pix(fake_sb, asaas)
+
+    assert result == 0
+    asaas.get_payment.assert_not_called()
+    assert confirmed == [{"asaas_payment_id": "combo-pago"}]
+    assert fake_sb.tables["app_runtime_state"] == []
+
+
+@pytest.mark.asyncio
+async def test_sync_combined_deleta_state_apos_asaas_paid(monkeypatch):
+    """Pendente local + Asaas pago: propaga, confirma e deleta o state."""
+    fake_sb = FakeSupabaseClientExt({
+        "pagamentos": [{"id": "p1", "status": "created"}],
+        "app_runtime_state": [
+            {"key": "combined_pix_combo-novo",
+             "payload_json": {"pagamento_ids": ["p1"]}},
+        ],
+    })
+    asaas = _fake_asaas(
+        statuses={},
+        payments={"combo-novo": {"status": "RECEIVED", "confirmedDate": "2026-05-09"}},
+    )
+
+    import app.services.credit_service as credit_service
+    monkeypatch.setattr(credit_service, "confirm_debit", lambda **kw: None)
+
+    result = await svc._sync_combined_pix(fake_sb, asaas)
+
+    assert result == 1
+    assert fake_sb.tables["pagamentos"][0]["status"] == "paid"
+    assert fake_sb.tables["app_runtime_state"] == []
+
+
+@pytest.mark.asyncio
+async def test_sync_combined_mantem_state_se_nao_pago():
+    """Pendente local + Asaas não-pago: mantém o state (cliente não pagou)."""
+    fake_sb = FakeSupabaseClientExt({
+        "pagamentos": [{"id": "p1", "status": "created"}],
+        "app_runtime_state": [
+            {"key": "combined_pix_combo-pend",
+             "payload_json": {"pagamento_ids": ["p1"]}},
+        ],
+    })
+    asaas = _fake_asaas(statuses={}, payments={"combo-pend": {"status": "PENDING"}})
+
+    result = await svc._sync_combined_pix(fake_sb, asaas)
+
+    assert result == 0
+    assert len(fake_sb.tables["app_runtime_state"]) == 1
+
+
 # ── sync_asaas_payments integra _sync_combined_pix ───────────────────────────
 
 @pytest.mark.asyncio
