@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Extrato do Sistema — Layout B (master-detail)</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --ink:#1f2430; --mut:#6b7280; --line:#e6e8ec;
+    --blue:#2563eb; --blue-soft:#eff4ff; --green:#059669; --green-soft:#ecfdf5;
+    --amber:#d97706; --amber-soft:#fff7ed; --red:#dc2626;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px}
+  .wrap{max-width:1040px;margin:0 auto;padding:18px}
+  .mockbar{background:#111827;color:#e5e7eb;border-radius:10px;padding:9px 14px;
+    display:flex;gap:14px;align-items:center;font-size:12px;margin-bottom:14px}
+  .mockbar b{color:#fff}
+  .mockbar a{color:#93c5fd;text-decoration:none;margin-left:auto;font-weight:600}
+  .mockbar a:hover{text-decoration:underline}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:16px 18px;border-bottom:1px solid var(--line)}
+  .top h1{font-size:17px;margin:0}
+  .btn{background:var(--blue);color:#fff;border:0;border-radius:8px;padding:8px 12px;font-weight:600;cursor:pointer}
+  .btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+  .split{display:grid;grid-template-columns:230px 1fr}
+  .rail{border-right:1px solid var(--line);padding:12px}
+  .rail h4{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em;margin:6px 8px 10px}
+  .m{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
+  .m:hover{border-color:#c7dbff}
+  .m.sel{border-color:var(--blue);background:var(--blue-soft)}
+  .m .mv{font-weight:800}
+  .m .ml{font-size:12px;color:var(--mut);margin-top:2px;display:flex;gap:6px;align-items:center}
+  .dot{width:7px;height:7px;border-radius:50%}
+  .dot.open{background:var(--amber)} .dot.closed{background:var(--green)}
+  .detail{padding:16px 18px}
+  .dhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .dhead .t{font-size:16px;font-weight:800}
+  .badge{border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600}
+  .badge.open{background:var(--amber-soft);color:var(--amber);border:1px solid #fed7aa}
+  .badge.closed{background:var(--green-soft);color:var(--green);border:1px solid #a7f3d0}
+  .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+  .kpi{border:1px solid var(--line);border-radius:10px;padding:11px 13px}
+  .kpi .n{font-size:21px;font-weight:800}
+  .kpi .l{font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.03em;margin-top:2px}
+  .kpi.accent{background:var(--blue-soft);border-color:#c7dbff}.kpi.accent .n{color:var(--blue)}
+  table{width:100%;border-collapse:collapse}
+  th{text-align:left;font-size:11px;color:var(--mut);text-transform:uppercase;padding:8px 10px;border-bottom:1px solid var(--line)}
+  td{padding:9px 10px;border-bottom:1px solid #f1f2f5}
+  .mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+  .lnk{color:var(--blue);text-decoration:none}.lnk:hover{text-decoration:underline}
+  .fee{color:var(--green);font-weight:700}
+  .sub{color:var(--mut);font-size:12px}
+  .recbox{margin-top:14px;border:1px dashed #fca5a5;background:#fef6f6;border-radius:10px;padding:12px 14px}
+  .recbox b{color:var(--red)}
+  .foot{display:flex;justify-content:space-between;align-items:center;margin-top:14px}
+  .tot{font-size:15px;font-weight:800}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="mockbar">
+    <b>MOCKUP</b> · Extrato de faturamento do sistema — <b>Layout B: meses à esquerda</b> · dados fictícios
+    <a href="extrato-1.html">← ver Layout A (abas)</a>
+  </div>
+
+  <div class="card">
+    <div class="top">
+      <h1>Faturamento do Sistema</h1>
+      <button class="btn ghost">⬇ Exportar</button>
+    </div>
+
+    <div class="split">
+      <div class="rail">
+        <h4>Faturas por mês</h4>
+        <div class="m sel" onclick="pick('jul',this)">
+          <div class="mv">Julho 2026</div>
+          <div class="ml"><span class="dot open"></span> R$ 1.354,32 · aberto</div>
+        </div>
+        <div class="m" onclick="pick('jun',this)">
+          <div class="mv">Junho 2026</div>
+          <div class="ml"><span class="dot closed"></span> R$ 1.639,44 · fechado ✓</div>
+        </div>
+        <div class="m" onclick="pick('mai',this)">
+          <div class="mv">Maio 2026</div>
+          <div class="ml"><span class="dot closed"></span> R$ 1.387,98 · fechado ✓</div>
+        </div>
+      </div>
+
+      <div class="detail">
+        <div class="dhead">
+          <div class="t" id="dtitle">Julho 2026</div>
+          <div id="dbadge"><span class="badge open">Aberto</span> <button class="btn" style="margin-left:6px">Fechar mês</button></div>
+        </div>
+
+        <div class="kpis">
+          <div class="kpi accent"><div class="n" id="k1">1.368</div><div class="l">QR pagos</div></div>
+          <div class="kpi accent"><div class="n" id="k2">R$ 1.354,32</div><div class="l">A cobrar (×0,99)</div></div>
+          <div class="kpi"><div class="n" id="k3">3 ⚠</div><div class="l">Divergências</div></div>
+        </div>
+
+        <table>
+          <thead><tr><th>Pago em</th><th>Cliente</th><th>Recebido</th><th>Asaas</th><th>Taxa</th></tr></thead>
+          <tbody id="rows">
+            <tr><td>18/07 09:12</td><td>Ana R.</td><td>R$ 252,00</td><td><a class="lnk mono" href="#">pay_••••3f7a ↗</a></td><td class="fee">R$ 0,99</td></tr>
+            <tr><td>18/07 08:40</td><td>Marina C.</td><td>R$ 213,00</td><td><a class="lnk mono" href="#">pay_••••i97s ↗</a></td><td class="fee">R$ 0,99</td></tr>
+            <tr><td>17/07 21:05</td><td>Júlia A.</td><td>R$ 324,00</td><td><a class="lnk mono" href="#">pay_••••qn3h ↗</a></td><td class="fee">R$ 0,99</td></tr>
+            <tr><td>17/07 19:33</td><td>Camila N.</td><td>R$ 426,00</td><td><a class="lnk mono" href="#">pay_••••w3h4 ↗</a></td><td class="fee">R$ 0,99</td></tr>
+          </tbody>
+        </table>
+
+        <div class="recbox">
+          <b>Reconciliação:</b> 3 cobranças marcadas como pagas no sistema que o Asaas <b>não</b> confirmou (ex.: Cliente #4517, R$ 252,00, <span class="mono">OVERDUE</span>). <b>Não entram</b> na fatura — a régua é o Asaas.
+        </div>
+
+        <div class="foot">
+          <button class="btn ghost">⬇ Exportar CSV</button>
+          <div><span class="sub" id="fcount">1.368 QR pagos&nbsp;·&nbsp;</span><span class="tot" id="ftot">Total R$ 1.354,32</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  var data={
+    jul:{t:"Julho 2026",badge:'<span class="badge open">Aberto</span> <button class="btn" style="margin-left:6px">Fechar mês</button>',k1:"1.368",k2:"R$ 1.354,32",k3:"3 ⚠",cnt:"1.368 QR pagos · ",tot:"Total R$ 1.354,32"},
+    jun:{t:"Junho 2026",badge:'<span class="badge closed">Fechado ✓</span>',k1:"1.656",k2:"R$ 1.639,44",k3:"0",cnt:"1.656 QR pagos · ",tot:"Total R$ 1.639,44"},
+    mai:{t:"Maio 2026",badge:'<span class="badge closed">Fechado ✓</span>',k1:"1.402",k2:"R$ 1.387,98",k3:"0",cnt:"1.402 QR pagos · ",tot:"Total R$ 1.387,98"}
+  };
+  function pick(k,el){
+    document.querySelectorAll('.m').forEach(m=>m.classList.remove('sel'));
+    el.classList.add('sel');
+    var d=data[k];
+    dtitle.textContent=d.t; dbadge.innerHTML=d.badge;
+    k1.textContent=d.k1; k2.textContent=d.k2; k3.textContent=d.k3;
+    fcount.innerHTML=d.cnt; ftot.textContent=d.tot;
+  }
+</script>
+</body>
+</html>
