@@ -27,7 +27,7 @@ def _stub_response(method: str, path: str, payload: Optional[Dict[str, Any]] = N
         return {"id": fake_id, "name": (payload or {}).get("name", "Sandbox"), "data": [{"id": fake_id}]}
     if "pixQrCode" in path:
         return {"payload": "00020126sandbox", "encodedImage": ""}
-    if path == "payments":  # listagem (GET /payments com filtros)
+    if method == "GET" and path == "payments":  # listagem (GET /payments com filtros)
         return {"data": [], "totalCount": 0, "hasMore": False}
     if path.startswith("payments"):
         return {
