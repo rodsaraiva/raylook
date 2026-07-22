@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Faturamento do Sistema — Layout A (identidade Raylook)</title>
+<style>
+  :root{
+    --bg-main:#0a0a0b;
+    --card-bg:rgba(255,255,255,0.04); --card-hover:rgba(255,255,255,0.08);
+    --card-border:rgba(212,175,55,0.16);
+    --text-primary:#fafaf9; --text-secondary:#a1a1aa; --text-muted:#71717a;
+    --accent:#d4af37; --accent-soft:rgba(212,175,55,0.15); --gold-bright:#fbbf24;
+    --success:#4ade80; --success-soft:rgba(74,222,128,0.15);
+    --danger:#f87171; --danger-soft:rgba(248,113,113,0.15);
+    --warning:#fbbf24; --warning-soft:rgba(251,191,36,0.14);
+    --radius-sm:10px; --radius-md:16px; --radius-lg:22px;
+    --transition:all .3s cubic-bezier(.16,1,.3,1);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:
+      radial-gradient(1200px 600px at 80% -10%, rgba(212,175,55,0.06), transparent 60%),
+      var(--bg-main);
+    color:var(--text-primary);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;
+    -webkit-font-smoothing:antialiased}
+  .wrap{max-width:1060px;margin:0 auto;padding:20px}
+  .mockbar{border:1px solid var(--card-border);background:var(--card-bg);border-radius:var(--radius-sm);
+    padding:9px 14px;display:flex;gap:12px;align-items:center;font-size:12px;color:var(--text-secondary);margin-bottom:16px}
+  .mockbar b{color:var(--accent)}
+  .mockbar a{color:var(--gold-bright);text-decoration:none;margin-left:auto;font-weight:600}
+  .mockbar a:hover{text-decoration:underline}
+  .card{background:var(--card-bg);border:1px solid var(--card-border);border-radius:var(--radius-md);
+    box-shadow:0 8px 32px rgba(0,0,0,.5);backdrop-filter:blur(8px)}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:18px 20px;border-bottom:1px solid var(--card-border)}
+  .top h1{font-size:17px;margin:0;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:9px}
+  .top h1 .ic{color:var(--accent)}
+  .top .right{display:flex;gap:8px;align-items:center}
+  .sel{border:1px solid var(--card-border);border-radius:var(--radius-sm);padding:7px 11px;
+    background:rgba(255,255,255,.03);color:var(--text-primary);font-weight:600;cursor:pointer}
+  .badge{border-radius:999px;padding:3px 11px;font-size:12px;font-weight:700}
+  .badge.open{background:var(--warning-soft);color:var(--gold-bright);border:1px solid rgba(251,191,36,.35)}
+  .badge.closed{background:var(--success-soft);color:var(--success);border:1px solid rgba(74,222,128,.35)}
+  .btn{background:linear-gradient(135deg,var(--accent),var(--gold-deep,#a88a29));color:#0a0a0b;border:0;
+    border-radius:var(--radius-sm);padding:8px 13px;font-weight:700;cursor:pointer;transition:var(--transition)}
+  .btn:hover{filter:brightness(1.08)}
+  .btn.ghost{background:rgba(255,255,255,.03);color:var(--text-primary);border:1px solid var(--card-border)}
+  .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:18px 20px}
+  .kpi{border:1px solid var(--card-border);border-radius:var(--radius-sm);padding:14px 16px;background:rgba(255,255,255,.02)}
+  .kpi .n{font-size:25px;font-weight:800;letter-spacing:-.02em}
+  .kpi .l{font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-top:4px}
+  .kpi.accent{border-color:rgba(212,175,55,.4);background:var(--accent-soft)}
+  .kpi.accent .n{color:var(--accent)}
+  .kpi.warn .n{color:var(--warning)}
+  .tabs{display:flex;gap:22px;padding:0 20px;border-bottom:1px solid var(--card-border)}
+  .tab{padding:12px 2px;color:var(--text-muted);font-weight:600;cursor:pointer;border-bottom:2px solid transparent;transition:var(--transition)}
+  .tab:hover{color:var(--text-secondary)}
+  .tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+  .tab .sub{color:var(--text-muted);font-size:12px}
+  .pane{display:none;padding:4px 4px 2px}
+  .pane.active{display:block}
+  table{width:100%;border-collapse:collapse}
+  th{text-align:left;font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;
+    padding:10px 16px;border-bottom:1px solid var(--card-border)}
+  td{padding:12px 16px;border-bottom:1px solid rgba(255,255,255,.05);color:var(--text-primary)}
+  tr:last-child td{border-bottom:0}
+  tbody tr:hover td{background:rgba(255,255,255,.02)}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+  .lnk{color:var(--gold-bright);text-decoration:none}
+  .lnk:hover{text-decoration:underline}
+  .fee{color:var(--success);font-weight:700}
+  .sub{color:var(--text-secondary);font-size:12px}
+  .foot{display:flex;align-items:center;justify-content:space-between;padding:15px 20px;border-top:1px solid var(--card-border)}
+  .foot .tot{font-size:16px;font-weight:800;color:var(--accent)}
+  .rec-row td:first-child{font-weight:600}
+  .tag{font-size:11px;font-weight:700;border-radius:7px;padding:2px 8px}
+  .tag.skip{background:var(--danger-soft);color:var(--danger);border:1px solid rgba(248,113,113,.35)}
+  .tag.rev{background:var(--warning-soft);color:var(--warning);border:1px solid rgba(251,191,36,.35)}
+  .note{color:var(--text-secondary);font-size:12.5px;padding:14px 20px;line-height:1.55}
+  .note b{color:var(--text-primary)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="mockbar">
+    <b>MOCKUP</b> · Faturamento do sistema — <b>Layout A (abas)</b> · identidade Raylook · dados fictícios
+    <a href="extrato-2.html">ver Layout B →</a>
+  </div>
+
+  <div class="card">
+    <div class="top">
+      <h1><span class="ic">◈</span> Faturamento do Sistema</h1>
+      <div class="right">
+        <span class="sel">Julho 2026 ▾</span>
+        <span class="badge open">Aberto</span>
+        <button class="btn">Fechar mês</button>
+      </div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi accent"><div class="n">1.368</div><div class="l">QR codes pagos (Asaas)</div></div>
+      <div class="kpi accent"><div class="n">R$ 1.354,32</div><div class="l">A cobrar · 1.368 × R$ 0,99</div></div>
+      <div class="kpi warn"><div class="n">3 ⚠</div><div class="l">Divergências banco × Asaas</div></div>
+    </div>
+
+    <div class="tabs">
+      <div class="tab active" onclick="go(0,this)">Extrato</div>
+      <div class="tab" onclick="go(1,this)">Reconciliação <span class="sub">(3)</span></div>
+      <div class="tab" onclick="go(2,this)">Fechamentos</div>
+    </div>
+
+    <div class="pane active">
+      <table>
+        <thead><tr>
+          <th>Pago em</th><th>Cliente</th><th>Pedido</th><th>Recebido</th><th>Pagamento Asaas</th><th>Taxa</th>
+        </tr></thead>
+        <tbody>
+          <tr><td>18/07 09:12</td><td>Ana R.</td><td class="sub">Vestido Plus · 6 pç</td><td>R$ 252,00</td><td><a class="lnk mono" href="#">pay_••••3f7a ↗</a></td><td class="fee">R$ 0,99</td></tr>
+          <tr><td>18/07 08:40</td><td>Marina C.</td><td class="sub">Conjunto · 3 pç</td><td>R$ 213,00</td><td><a class="lnk mono" href="#">pay_••••i97s ↗</a></td><td class="fee">R$ 0,99</td></tr>
+          <tr><td>17/07 21:05</td><td>Júlia A.</td><td class="sub">Blusa · 9 pç</td><td>R$ 324,00</td><td><a class="lnk mono" href="#">pay_••••qn3h ↗</a></td><td class="fee">R$ 0,99</td></tr>
+          <tr><td>17/07 19:33</td><td>Camila N.</td><td class="sub">Combinado · 2 pedidos</td><td>R$ 426,00</td><td><a class="lnk mono" href="#">pay_••••w3h4 ↗</a></td><td class="fee">R$ 0,99</td></tr>
+          <tr><td>17/07 15:20</td><td>Patrícia L.</td><td class="sub">Vestido · 3 pç</td><td>R$ 168,00</td><td><a class="lnk mono" href="#">pay_••••b5c7 ↗</a></td><td class="fee">R$ 0,99</td></tr>
+          <tr><td>17/07 12:48</td><td>Fernanda R.</td><td class="sub">Calça · 6 pç</td><td>R$ 246,00</td><td><a class="lnk mono" href="#">pay_••••e9mn ↗</a></td><td class="fee">R$ 0,99</td></tr>
+          <tr><td>17/07 11:02</td><td>Bruna D.</td><td class="sub">Conjunto · 3 pç</td><td>R$ 213,00</td><td><a class="lnk mono" href="#">pay_••••fx4a ↗</a></td><td class="fee">R$ 0,99</td></tr>
+        </tbody>
+      </table>
+      <div class="foot">
+        <button class="btn ghost">⬇ Exportar CSV</button>
+        <div><span class="sub">1.368 QR pagos&nbsp;&nbsp;·&nbsp;&nbsp;</span><span class="tot">Total a cobrar R$ 1.354,32</span></div>
+      </div>
+    </div>
+
+    <div class="pane">
+      <div class="note">Casos onde o <b>banco</b> e o <b>Asaas</b> discordam. Nada aqui entra na cobrança — a régua é sempre o Asaas. Serve pra você e a Raylook auditarem juntos.</div>
+      <table>
+        <thead><tr><th>Situação</th><th>Cliente</th><th>Valor</th><th>No banco</th><th>No Asaas</th><th>Efeito</th></tr></thead>
+        <tbody>
+          <tr class="rec-row"><td>Paga no sistema, não no Asaas</td><td>Cliente #4517</td><td>R$ 252,00</td><td>paid (manual)</td><td class="mono">OVERDUE</td><td><span class="tag skip">não cobrada</span></td></tr>
+          <tr class="rec-row"><td>Paga no sistema, não no Asaas</td><td>Cliente #3902</td><td>R$ 213,00</td><td>paid (manual)</td><td class="mono">PENDING</td><td><span class="tag skip">não cobrada</span></td></tr>
+          <tr class="rec-row"><td>QR pago sem vínculo no banco</td><td>—</td><td>R$ 180,00</td><td>sem registro</td><td class="mono">RECEIVED</td><td><span class="tag rev">revisar</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pane">
+      <div class="note">Cada mês fechado vira uma <b>fatura imutável</b> — snapshot congelado que não muda mais, mesmo que algo seja estornado depois.</div>
+      <table>
+        <thead><tr><th>Mês</th><th>QR pagos</th><th>Valor da fatura</th><th>Fechado em</th><th>Por</th><th></th></tr></thead>
+        <tbody>
+          <tr><td><b>Junho 2026</b></td><td>1.656</td><td class="fee">R$ 1.639,44</td><td>01/07 08:00</td><td>admin</td><td><a class="lnk" href="#">⬇ fatura</a></td></tr>
+          <tr><td><b>Maio 2026</b></td><td>1.402</td><td class="fee">R$ 1.387,98</td><td>01/06 08:00</td><td>admin</td><td><a class="lnk" href="#">⬇ fatura</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+  </div>
+</div>
+<script>
+  function go(i,el){
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    document.querySelectorAll('.pane').forEach(p=>p.classList.remove('active'));
+    el.classList.add('active');
+    document.querySelectorAll('.pane')[i].classList.add('active');
+  }
+</script>
+</body>
+</html>
