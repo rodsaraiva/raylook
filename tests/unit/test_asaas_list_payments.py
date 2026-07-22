@@ -37,3 +37,10 @@ def test_list_payments_sandbox_returns_empty(monkeypatch):
     c = AsaasClient(api_key="x", base_url="https://e/v3/")
     out = c.list_payments(payment_date_ge="2026-07-01", billing_type="PIX")
     assert out == {"data": [], "totalCount": 0, "hasMore": False}
+
+
+def test_post_payments_stub_not_shadowed_by_list_branch(monkeypatch):
+    monkeypatch.setattr(client_mod, "_sandbox_enabled", lambda: True)
+    c = AsaasClient(api_key="x", base_url="https://e/v3/")
+    out = c._request("POST", "payments", json={"value": 10})
+    assert "id" in out and out.get("status") == "PENDING"  # creation stub, not the list stub
