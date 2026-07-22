@@ -381,3 +381,24 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raylook_api;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
     GRANT USAGE, SELECT ON SEQUENCES TO raylook_api;
+
+-- Faturamento do sistema (cobrança por QR pago) — fatura mensal imutável
+CREATE TABLE IF NOT EXISTS system_billing_closures (
+    month        text PRIMARY KEY,
+    qr_count     integer NOT NULL,
+    fee_per_qr   numeric NOT NULL,
+    total_amount numeric NOT NULL,
+    closed_at    timestamptz NOT NULL,
+    closed_by    text NOT NULL,
+    generated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS system_billing_items (
+    id            text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    closure_month text NOT NULL REFERENCES system_billing_closures(month),
+    asaas_payment_id text NOT NULL,
+    paid_date     timestamptz NOT NULL,
+    value         numeric NOT NULL,
+    cliente_nome  text,
+    pedido_desc   text
+);
+CREATE INDEX IF NOT EXISTS system_billing_items_month_idx ON system_billing_items(closure_month);

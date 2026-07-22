@@ -46,6 +46,14 @@ _UUID_PK_TABLES = {
     "vendas",
     "pagamentos",
     "creditos",
+    "system_billing_items",
+}
+
+# Tabelas cuja PK não é "id" (nem UUID gerado pela app). O insert() precisa
+# saber o nome da coluna pra buscar de volta a linha recém-inserida.
+_NON_ID_PK_TABLES: Dict[str, str] = {
+    "app_runtime_state": "key",
+    "system_billing_closures": "month",
 }
 
 # Colunas que precisam ser JSON-encoded/decoded.
@@ -410,6 +418,7 @@ class SQLiteRestClient:
         returning: str = "representation",
     ) -> List[Dict[str, Any]]:
         rows_in = payload if isinstance(payload, list) else [payload]
+        pk_col = _NON_ID_PK_TABLES.get(table, "id")
         inserted_ids: List[Any] = []
         with self._connect() as conn:
             for row in rows_in:
@@ -428,11 +437,10 @@ class SQLiteRestClient:
                 else:
                     sql = f"INSERT INTO {table} ({col_sql}) VALUES ({placeholders})"
                 conn.execute(sql, [prepared[c] for c in columns])
-                inserted_ids.append(prepared.get("id") or prepared.get("key"))
+                inserted_ids.append(prepared.get(pk_col))
         if returning != "representation":
             return []
         # Retornar as linhas inseridas.
-        pk_col = "key" if table == "app_runtime_state" else "id"
         return self._select_rows(
             table,
             fields=["*"],

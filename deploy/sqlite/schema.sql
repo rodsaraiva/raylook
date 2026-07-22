@@ -383,3 +383,24 @@ CREATE TABLE IF NOT EXISTS drive_files (
 CREATE INDEX IF NOT EXISTS idx_drive_files_parent ON drive_files (parent_id, deleted);
 CREATE INDEX IF NOT EXISTS idx_drive_files_name ON drive_files (name, deleted);
 CREATE INDEX IF NOT EXISTS idx_drive_files_created ON drive_files (created_at DESC);
+
+-- Faturamento do sistema (cobrança por QR pago) — fatura mensal imutável
+CREATE TABLE IF NOT EXISTS system_billing_closures (
+    month        TEXT PRIMARY KEY,           -- 'YYYY-MM'
+    qr_count     INTEGER NOT NULL,
+    fee_per_qr   REAL NOT NULL,
+    total_amount REAL NOT NULL,
+    closed_at    TEXT NOT NULL,
+    closed_by    TEXT NOT NULL,
+    generated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS system_billing_items (
+    id            TEXT PRIMARY KEY,
+    closure_month TEXT NOT NULL,
+    asaas_payment_id TEXT NOT NULL,
+    paid_date     TEXT NOT NULL,
+    value         REAL NOT NULL,
+    cliente_nome  TEXT,
+    pedido_desc   TEXT
+);
+CREATE INDEX IF NOT EXISTS system_billing_items_month_idx ON system_billing_items(closure_month);
