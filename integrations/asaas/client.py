@@ -27,6 +27,8 @@ def _stub_response(method: str, path: str, payload: Optional[Dict[str, Any]] = N
         return {"id": fake_id, "name": (payload or {}).get("name", "Sandbox"), "data": [{"id": fake_id}]}
     if "pixQrCode" in path:
         return {"payload": "00020126sandbox", "encodedImage": ""}
+    if path == "payments":  # listagem (GET /payments com filtros)
+        return {"data": [], "totalCount": 0, "hasMore": False}
     if path.startswith("payments"):
         return {
             "id": fake_id,
@@ -184,6 +186,22 @@ class AsaasClient:
     def get_payment(self, payment_id: str) -> Dict[str, Any]:
         """Get payment details."""
         return self._request("GET", f"payments/{payment_id}")
+
+    def list_payments(self, *, payment_date_ge=None, payment_date_le=None,
+                      billing_type=None, status=None, offset=0, limit=100) -> Dict[str, Any]:
+        """Lista pagamentos no Asaas (GET /payments) com filtros de data/tipo/status.
+        Passa pelo throttle global. Chamadores paginam via offset até hasMore=False."""
+        params: Dict[str, Any] = {"offset": offset, "limit": limit}
+        if payment_date_ge: params["paymentDate[ge]"] = payment_date_ge
+        if payment_date_le: params["paymentDate[le]"] = payment_date_le
+        if billing_type:    params["billingType"] = billing_type
+        if status:          params["status"] = status
+        data = self._request("GET", "payments", params=params)
+        return {
+            "data": data.get("data", []),
+            "totalCount": data.get("totalCount", 0),
+            "hasMore": bool(data.get("hasMore", False)),
+        }
 
     def cancel_payment(self, payment_id: str) -> Dict[str, Any]:
         """Cancela uma cobrança no Asaas (DELETE /payments/{id}).
