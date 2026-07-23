@@ -784,6 +784,31 @@
     .fin-kpi .val { font-family: 'Outfit', sans-serif; font-size: 22px; font-weight: 700; color: var(--primary); }
     .fin-kpi .meta { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
 
+    /* Faturamento do sistema (view Sistema) */
+    #finance-view-billing .finance-kpis { grid-template-columns: repeat(3,1fr); }
+    .billing-tabs { display:flex; gap:20px; padding:10px 16px; border-bottom:1px solid var(--card-border); }
+    .billing-tab { color:var(--text-muted); font-weight:600; cursor:pointer; padding-bottom:6px; border-bottom:2px solid transparent; }
+    .billing-tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+    #finance-view-billing table { width:100%; border-collapse:collapse; }
+    #finance-view-billing th { text-align:left; font-size:11px; color:var(--text-muted); text-transform:uppercase; padding:9px 16px; border-bottom:1px solid var(--card-border); }
+    #finance-view-billing td { padding:11px 16px; border-bottom:1px solid rgba(255,255,255,.05); }
+    #finance-view-billing .fee { color:var(--success); font-weight:700; }
+    #finance-view-billing .lnk { color:var(--gold-bright); text-decoration:none; }
+    #finance-view-billing .badge { border-radius:999px; padding:3px 11px; font-size:12px; font-weight:700; }
+    #billing-status.open { color:var(--gold-bright); background:var(--warning-soft); border:1px solid rgba(251,191,36,.35); }
+    #billing-status.closed { color:var(--success); background:var(--success-soft); border:1px solid rgba(74,222,128,.35); }
+    #finance-view-billing .mock-btn {
+        background: linear-gradient(135deg, var(--accent), #a88a29); color: var(--bg-main);
+        border: none; border-radius: var(--radius-sm); padding: 8px 13px; font-weight: 700;
+        font-size: 12px; font-family: inherit; cursor: pointer; transition: var(--transition);
+    }
+    #finance-view-billing .mock-btn:hover { filter: brightness(1.08); }
+    #finance-view-billing .mock-btn.ghost {
+        background: rgba(255,255,255,.03); color: var(--text-primary); border: 1px solid var(--card-border);
+    }
+    #finance-view-billing .mock-btn.ghost:hover { background: rgba(255,255,255,0.06); }
+    #finance-view-billing .mock-btn:disabled { opacity: 0.5; cursor: wait; }
+
     /* Aging bar */
     .aging-bar {
         display: flex; width: 100%; height: 14px;
@@ -1095,6 +1120,14 @@
                     </div>
                     <div class="count" id="fin-count-credits">—</div>
                 </div>
+                <div class="rail-step" data-fin-view="billing">
+                    <div class="num">4</div>
+                    <div>
+                        <div class="label">Sistema</div>
+                        <div class="sub">QR pagos × taxa</div>
+                    </div>
+                    <div class="count" id="fin-count-billing">—</div>
+                </div>
             </div>
         </div>
         <div class="rail-group" id="clientes-group" data-group="clientes">
@@ -1323,6 +1356,31 @@
                 </div>
             </div><!-- /view-credits -->
 
+            <!-- VIEW: Faturamento do sistema -->
+            <div class="finance-view" id="finance-view-billing">
+                <div class="finance-bar-head">
+                    <div class="finance-bar-head-left">
+                        <select id="billing-month" class="pending-select"></select>
+                        <span id="billing-status" class="badge"></span>
+                    </div>
+                    <div class="finance-bar-head-left">
+                        <button id="billing-export" class="mock-btn ghost">⬇ CSV</button>
+                        <button id="billing-close" class="mock-btn" hidden>Fechar mês</button>
+                    </div>
+                </div>
+                <div class="finance-kpis">
+                    <div class="fin-kpi"><div class="lbl">QR pagos</div><div class="val" id="billing-qr">—</div><div class="meta">no Asaas</div></div>
+                    <div class="fin-kpi"><div class="lbl">A cobrar</div><div class="val" id="billing-total">—</div><div class="meta" id="billing-fee">—</div></div>
+                    <div class="fin-kpi"><div class="lbl">Divergências</div><div class="val" id="billing-diverg">—</div><div class="meta">banco × Asaas</div></div>
+                </div>
+                <div class="billing-tabs">
+                    <span class="billing-tab active" data-tab="extrato">Extrato</span>
+                    <span class="billing-tab" data-tab="recon">Reconciliação</span>
+                    <span class="billing-tab" data-tab="fechamentos">Fechamentos</span>
+                </div>
+                <div id="billing-body"></div>
+            </div><!-- /view-billing -->
+
         </div><!-- /section-finance -->
 
         <!-- PAINEL ENQUETES -->
@@ -1493,6 +1551,7 @@
 <script src="/static/js/dashboard_v2.js?v=20260701"></script>
 <script src="/static/js/finance-toggle.js"></script>
 <script src="/static/js/finance.js?v=20260703b"></script>
+<script src="/static/js/finance-billing.js"></script>
 <script src="/static/js/clientes.js"></script>
 <script src="/static/js/enquetes.js"></script>
 <script src="/static/js/bernardo_cards.js"></script>
