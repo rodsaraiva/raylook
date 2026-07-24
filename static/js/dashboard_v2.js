@@ -45,6 +45,14 @@
             ?.style.setProperty("display", "none");
     }
 
+    // Features em HOMOLOGAÇÃO (data-staging) só aparecem pro role `test`.
+    // Admin oficial e demais roles não veem (ex.: a aba Carteira/Sistema).
+    if (currentRole !== "test") {
+        document.querySelectorAll("[data-staging]").forEach(el => {
+            el.style.setProperty("display", "none");
+        });
+    }
+
     const DESCS = {
         aberto: "Formando", fechado: "Aguardando gerente",
         confirmado: "PIX em aberto", pago: "Validar pagamento",
