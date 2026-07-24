@@ -24,12 +24,14 @@ def create_app() -> FastAPI:
     from .routers import metrics as metrics_router
     from .routers import finance as finance_router
     from .routers import customers as customers_router
+    from .routers import billing as billing_router
     from . import startup
 
     # include routers
     app.include_router(metrics_router.router)
     app.include_router(finance_router.router)
     app.include_router(customers_router.router)
+    app.include_router(billing_router.router)
 
     # startup tasks
     startup.init_app(app)

@@ -12,7 +12,7 @@
         "R$ " + Number(v || 0).toFixed(2).replace(".", ",");
 
     const state = {
-        tab: "receivable",      // "receivable" | "paid"
+        tab: "receivable",      // "receivable" | "paid" | "credits" | "billing"
         // A receber
         mode: "by-client",
         filter: "all",
@@ -764,8 +764,10 @@
     });
 
     // Troca de view (chamada pelo dropdown na sidebar — finance-toggle.js)
+    // Lista de views é fixa de propósito (evita ativar id inexistente por typo);
+    // toda view nova precisa entrar aqui E em refreshAll().
     window.financeSetView = function (view) {
-        if (view !== "receivable" && view !== "paid" && view !== "credits") return;
+        if (view !== "receivable" && view !== "paid" && view !== "credits" && view !== "billing") return;
         if (state.tab === view) return;
         state.tab = view;
         document.querySelectorAll(".finance-view")
@@ -779,6 +781,8 @@
             await Promise.all([loadPaidSummary(), loadPaid()]);
         } else if (state.tab === "credits") {
             await loadCredits();
+        } else if (state.tab === "billing") {
+            window.financeBillingRefresh?.();
         } else {
             await Promise.all([loadAgingSummary(), loadReceivables()]);
         }
