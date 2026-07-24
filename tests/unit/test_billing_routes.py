@@ -37,22 +37,39 @@ def app_client(tmp_path, monkeypatch):
     return TestClient(app)
 
 
+TEST = {"x-mock-role": "test"}
+
+
+# --- acesso liberado para o role de homologação `test` ---
+
 def test_get_month_returns_kpis(app_client):
-    r = app_client.get("/api/dashboard/system-billing?month=2026-07")
+    r = app_client.get("/api/dashboard/system-billing?month=2026-07", headers=TEST)
     assert r.status_code == 200
     body = r.json()
     assert body["qr_count"] == 1 and body["total_amount"] == 0.99
 
 
-def test_close_requires_admin(app_client):
-    # sem role admin no request.state → 403
-    r = app_client.post("/api/dashboard/system-billing/close?month=2026-06",
-                        headers={"x-mock-role": "estoque"})
-    assert r.status_code == 403
-
-
 def test_export_csv(app_client):
-    r = app_client.get("/api/dashboard/system-billing/export?month=2026-07")
+    r = app_client.get("/api/dashboard/system-billing/export?month=2026-07", headers=TEST)
     assert r.status_code == 200
     assert "text/csv" in r.headers["content-type"]
     assert "pay_1" in r.text and "0.99" in r.text
+
+
+def test_test_role_can_close(app_client):
+    r = app_client.post("/api/dashboard/system-billing/close?month=2026-06", headers=TEST)
+    assert r.status_code == 200
+    assert r.json()["status"] == "closed"
+
+
+# --- gate de homologação: só `test` acessa; demais levam 403 ---
+
+@pytest.mark.parametrize("headers", [
+    {},                              # sem role
+    {"x-mock-role": "admin"},        # admin oficial NÃO vê homologação
+    {"x-mock-role": "estoque"},
+])
+def test_non_test_roles_are_forbidden(app_client, headers):
+    assert app_client.get("/api/dashboard/system-billing?month=2026-07", headers=headers).status_code == 403
+    assert app_client.get("/api/dashboard/system-billing/export?month=2026-07", headers=headers).status_code == 403
+    assert app_client.post("/api/dashboard/system-billing/close?month=2026-06", headers=headers).status_code == 403

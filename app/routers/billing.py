@@ -1,4 +1,8 @@
-"""Faturamento do sistema — extrato de QR pagos, fechamento e export CSV."""
+"""Faturamento do sistema — extrato de QR pagos, fechamento e export CSV.
+
+Feature em HOMOLOGAÇÃO: só o role `test` acessa (via auth_service.is_staging_user).
+Quando sair de homologação, trocar `_require_staging` pelo gate de admin.
+"""
 from __future__ import annotations
 
 import csv
@@ -7,17 +11,27 @@ import io
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
+from app.services import auth_service as _auth
 from app.services import system_billing_service as svc
 
 router = APIRouter(prefix="/api/dashboard/system-billing", tags=["system-billing"])
 
 
 def _role(request: Request) -> str:
-    return getattr(request.state, "role", None) or "admin"
+    # Fail-closed: sem role no state (não autenticado) → "" → gate nega.
+    return getattr(request.state, "role", None) or ""
+
+
+def _require_staging(request: Request) -> str:
+    role = _role(request)
+    if not _auth.is_staging_user(role):
+        raise HTTPException(403, "Carteira em homologação — acesso restrito ao usuário de teste")
+    return role
 
 
 @router.get("")
-def get_month(month: str):
+def get_month(month: str, request: Request):
+    _require_staging(request)
     if not month or len(month) != 7:
         raise HTTPException(400, "month inválido (use YYYY-MM)")
     return svc.get_month(month)
@@ -25,18 +39,18 @@ def get_month(month: str):
 
 @router.post("/close")
 def close_month(month: str, request: Request):
-    if _role(request) != "admin":
-        raise HTTPException(403, "apenas admin pode fechar o mês")
+    role = _require_staging(request)
     if not month or len(month) != 7:
         raise HTTPException(400, "month inválido (use YYYY-MM)")
     try:
-        return svc.close_month(month, by=_role(request))
+        return svc.close_month(month, by=role)
     except ValueError as e:
         raise HTTPException(409, str(e))
 
 
 @router.get("/export")
-def export_csv(month: str):
+def export_csv(month: str, request: Request):
+    _require_staging(request)
     data = svc.get_month(month)
     buf = io.StringIO()
     w = csv.writer(buf)

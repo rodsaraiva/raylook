@@ -18,12 +18,26 @@ from typing import Optional, Tuple
 import bcrypt
 
 
-ROLES = ("admin", "estoque", "logistica", "bernardo")
+ROLES = ("admin", "estoque", "logistica", "bernardo", "test")
 SESSION_MAX_AGE = 8 * 60 * 60  # 8h
+
+# bcrypt de "test" — placeholder de acesso ao role de homologação `test`.
+# TODO: remover (ou mover pra RAYLOOK_USER_TEST_HASH) antes de um prod real.
+_TEST_FALLBACK_HASH = "$2b$12$q7jpadeGluXbtxHzfysuHO7lfWut8TQtIah9JWX8R06v5sCd7GUnu"
 
 
 def _hash_for(role: str) -> str:
-    return (os.getenv(f"RAYLOOK_USER_{role.upper()}_HASH") or "").strip()
+    env = (os.getenv(f"RAYLOOK_USER_{role.upper()}_HASH") or "").strip()
+    if env:
+        return env
+    if role == "test":
+        return _TEST_FALLBACK_HASH
+    return ""
+
+
+def is_staging_user(role: str) -> bool:
+    """True se o role enxerga features em homologação (hoje só `test`)."""
+    return role == "test"
 
 
 def _secret() -> bytes:
@@ -90,7 +104,7 @@ def read_session_token(token: str) -> Optional[str]:
 # RBAC ----------------------------------------------------------------------
 # Estados sensíveis (regress/cancel/restore) são exclusivos do admin.
 def can_advance(role: str, from_state: str, to_state: Optional[str] = None) -> bool:
-    if role == "admin":
+    if role in ("admin", "test"):
         return True
     target = (to_state or "").strip() or None
     if role == "estoque":
@@ -107,20 +121,20 @@ def can_advance(role: str, from_state: str, to_state: Optional[str] = None) -> b
 
 
 def can_regress(role: str) -> bool:
-    return role == "admin"
+    return role in ("admin", "test")
 
 
 def can_cancel(role: str) -> bool:
-    return role == "admin"
+    return role in ("admin", "test")
 
 
 def can_restore(role: str) -> bool:
-    return role == "admin"
+    return role in ("admin", "test")
 
 
 def visible_groups(role: str) -> Tuple[str, ...]:
     """Quais dropdowns do rail o role enxerga (id usado em RAIL_GROUPS no JS)."""
-    if role == "admin":
+    if role in ("admin", "test"):
         return ("comercial", "bernardo", "estoque", "logistica",
                 "enquetes", "financeiro", "clientes")
     if role == "estoque":
