@@ -420,6 +420,61 @@ def test_individual_reentrancy_does_not_reapply(tmp_path, monkeypatch):
     assert calls == []
 
 
+def test_paid_order_without_charge_is_not_recharged(tmp_path, monkeypatch):
+    """Regressão Naianny 9591: pedido quitado 100% com crédito fica paid SEM cobrança
+    (nem pix_payload, nem provider_payment_id). Reabrir o pedido não pode gerar
+    cobrança nova nem mexer no saldo — o estado 'pago sem cobrança' era
+    indistinguível de 'nunca cobrado' e virava PIX pelo valor não coberto."""
+    from app.services.sqlite_service import SQLiteRestClient
+    real = SQLiteRestClient(db_path=str(tmp_path / "paid.db"))
+    real.insert("clientes", {"id": "C1", "nome": "Ana", "celular": "5511999"})
+    monkeypatch.setattr(cs, "_client", lambda: real)
+    # quitação anterior do pedido de R$200; sobra saldo insuficiente pro total
+    cs.add_credit("C1", 250.0, descricao="seed")
+    cs.add_confirmed_debit("C1", 200.0, pagamento_id="P1", descricao="Pago com crédito")
+    assert cs.get_balance("C1") == 50.0
+
+    fake = _FakeSbIndiv(status="paid")
+    monkeypatch.setattr(ps, "_client", lambda: fake)
+    asaas = FakeAsaas()
+    monkeypatch.setattr("integrations.asaas.client.AsaasClient", lambda: asaas)
+    calls = []
+    monkeypatch.setattr(ps, "_supersede_overlapping_charges",
+                        lambda cid, order_ids, **kw: calls.append((cid, sorted(order_ids))))
+
+    out = ps.get_or_create_pix("P1", "C1")
+
+    assert asaas.created == []                     # nenhuma cobrança nova no Asaas
+    assert out["status"] == "paid"
+    assert out["cobranca"] == 0.0
+    assert cs.get_balance("C1") == 50.0            # saldo intacto
+    assert calls == []                             # não supersede nada
+    assert not any(p.get("status") == "sent" for _, p in fake.updates)
+    debits = [e for e in cs.get_ledger("C1") if e["tipo"] == "debit"]
+    assert len(debits) == 1                        # só a quitação original
+
+
+def test_paid_order_with_pix_still_shows_qr(tmp_path, monkeypatch):
+    """Pedido pago via PIX continua devolvendo o QR ao reabrir — a trava de 'paid'
+    vale só pra quitação por crédito (sem cobrança), não pode engolir este caso."""
+    from app.services.sqlite_service import SQLiteRestClient
+    real = SQLiteRestClient(db_path=str(tmp_path / "paidpix.db"))
+    real.insert("clientes", {"id": "C1", "nome": "Ana", "celular": "5511999"})
+    monkeypatch.setattr(cs, "_client", lambda: real)
+
+    fake = _FakeSbIndiv(pix_already=True, status="paid")
+    monkeypatch.setattr(ps, "_client", lambda: fake)
+    asaas = FakeAsaas()
+    monkeypatch.setattr("integrations.asaas.client.AsaasClient", lambda: asaas)
+
+    out = ps.get_or_create_pix("P1", "C1")
+
+    assert out["pix_payload"] == "OLD"
+    assert out["status"] == "paid"
+    assert asaas.created == []
+    assert not any(p.get("status") == "sent" for _, p in fake.updates)
+
+
 def test_apply_credit_clamps_negative_balance(tmp_path, monkeypatch):
     from app.services.sqlite_service import SQLiteRestClient
     real = SQLiteRestClient(db_path=str(tmp_path / "clamp.db"))
