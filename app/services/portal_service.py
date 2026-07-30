@@ -850,7 +850,10 @@ def _mark_paid_with_credit(pagamento_ids):
         client.update(
             "pagamentos",
             {"status": "paid", "paid_at": _now().isoformat(), "updated_at": _now().isoformat()},
-            filters=[("id", "eq", pid), ("status", "eq", "pending")],
+            # 'pending' é rótulo derivado em get_client_orders, não valor da coluna:
+            # o CHECK de pagamentos.status só aceita created|sent|paid|failed|cancelled.
+            # Filtrar por 'pending' casava 0 linhas e o crédito era consumido à toa.
+            filters=[("id", "eq", pid), ("status", "in", ["created", "sent"])],
         )
 
 
