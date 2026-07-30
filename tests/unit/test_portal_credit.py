@@ -109,6 +109,64 @@ def test_combined_full_coverage(env, monkeypatch):
     assert calls == [("C1", ["P0", "P1"])]
 
 
+def test_combined_full_coverage_marca_pago_no_banco(tmp_path, monkeypatch):
+    """Regressão: na cobertura total o UPDATE tem de casar linha de verdade.
+
+    `_mark_paid_with_credit` filtrava por status='pending' — valor que
+    `pagamentos.status` nunca assume (CHECK aceita created|sent|paid|failed|
+    cancelled). O UPDATE casava 0 linhas e o `add_confirmed_debit` seguinte
+    consumia o crédito: saldo sumia e os pedidos ficavam em aberto.
+
+    Roda contra SQLite REAL de ponta a ponta — com `_FakeSb` (que lê só o filtro
+    `id`) o filtro de status passa batido e o bug fica invisível.
+    """
+    db = SQLiteRestClient(db_path=str(tmp_path / "reg.db"))
+    cli = db.insert("clientes", {"nome": "Ana", "celular": "5511999"})[0]
+    prod = db.insert("produtos", {"nome": "Vestido", "valor_unitario": 60.0})[0]
+
+    amounts = (120.0, 80.0)
+    pag_ids = []
+    for i, amount in enumerate(amounts):
+        # vendas tem UNIQUE (pacote_id, cliente_id) → um pacote por pedido.
+        enq = db.insert("enquetes", {"external_poll_id": f"poll_{i}",
+                                     "produto_id": prod["id"], "titulo": "Enquete",
+                                     "status": "open"})[0]
+        pacote = db.insert("pacotes", {"enquete_id": enq["id"], "sequence_no": i + 1,
+                                       "status": "approved"})[0]
+        venda = db.insert("vendas", {"pacote_id": pacote["id"], "cliente_id": cli["id"],
+                                     "produto_id": prod["id"], "qty": 2,
+                                     "unit_price": amount / 2, "subtotal": amount,
+                                     "total_amount": amount, "status": "approved"})[0]
+        pag = db.insert("pagamentos", {"venda_id": venda["id"], "provider": "asaas",
+                                       "status": "created"})[0]
+        pag_ids.append(pag["id"])
+
+    monkeypatch.setattr(cs, "_client", lambda: db)
+    monkeypatch.setattr(ps, "_client", lambda: db)
+    monkeypatch.setattr("app.services.runtime_state_service.runtime_state_enabled",
+                        lambda: False)
+    monkeypatch.setattr(ps, "_supersede_overlapping_charges",
+                        lambda cid, order_ids, **kw: None)
+    monkeypatch.setattr(ps, "get_client_orders", lambda cid: [
+        {"status": "pending", "pagamento_id": pid, "total_amount": amt}
+        for pid, amt in zip(pag_ids, amounts)
+    ])
+
+    cs.add_credit(cli["id"], 300.0, descricao="seed")
+
+    out = ps.create_combined_pix(cli["id"])
+
+    assert out["pago_com_credito"] is True
+    assert out["credito_aplicado"] == 200.0
+
+    rows = db.select_all("pagamentos", columns="id,status,paid_at",
+                         filters=[("id", "in", pag_ids)])
+    assert sorted(r["status"] for r in rows) == ["paid", "paid"]
+    assert all(r["paid_at"] for r in rows)
+    # crédito consumido bate com os pedidos efetivamente quitados
+    assert cs.get_balance(cli["id"]) == 100.0
+
+
 def test_combined_no_credit(env, monkeypatch):
     asaas, fake, real = env
     monkeypatch.setattr(ps, "get_client_orders", lambda cid: _orders(120.0))
