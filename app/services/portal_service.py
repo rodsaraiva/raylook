@@ -602,6 +602,18 @@ def get_or_create_pix(pagamento_id: str, cliente_id: str) -> Dict[str, Any]:
             "pago_com_credito": False,
         })
 
+    # Quitado 100% com crédito não deixa cobrança nenhuma pra trás, o que era
+    # indistinguível de "nunca cobrado" — reabrir o pedido gerava PIX pelo valor
+    # descoberto e queimava crédito de novo.
+    if str(pagamento.get("status") or "").lower() == "paid":
+        return {
+            "pix_payload": "", "payment_link": "", "qr_code_base64": "",
+            "status": "paid",
+            "saldo_antes": credit_service.get_balance(cliente_id),
+            "credito_aplicado": credit_service.get_applied_credit(pagamento["id"]),
+            "cobranca": 0.0, "pago_com_credito": True,
+        }
+
     # Nenhuma cobrança Asaas ainda → único ponto onde o crédito é avaliado.
     # Supersede PRIMEIRO: cancela um combinado vivo que contenha este pedido e
     # libera a reserva dele, para o crédito liberado poder ser reaplicado aqui.
