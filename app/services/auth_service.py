@@ -18,7 +18,7 @@ from typing import Optional, Tuple
 import bcrypt
 
 
-ROLES = ("admin", "estoque", "logistica", "bernardo", "test")
+ROLES = ("admin", "estoque", "logistica", "bernardo", "brenda", "test")
 SESSION_MAX_AGE = 8 * 60 * 60  # 8h
 
 # bcrypt de "test" — placeholder de acesso ao role de homologação `test`.
@@ -107,16 +107,19 @@ def can_advance(role: str, from_state: str, to_state: Optional[str] = None) -> b
     if role in ("admin", "test"):
         return True
     target = (to_state or "").strip() or None
+    # Etapas da esteira, nomeadas para poderem ser combinadas por role.
+    etapa_estoque = (
+        (from_state == "pago" and target in (None, "pendente", "separado"))
+        or (from_state == "pendente" and target in (None, "separado"))
+    )
+    etapa_logistica = from_state == "separado" and target in (None, "enviado")
     if role == "estoque":
-        if from_state == "pago" and target in (None, "pendente", "separado"):
-            return True
-        if from_state == "pendente" and target in (None, "separado"):
-            return True
-        return False
+        return etapa_estoque
     if role == "logistica":
-        if from_state == "separado" and target in (None, "enviado"):
-            return True
-        return False
+        return etapa_logistica
+    # brenda toca o pacote de ponta a ponta (estoque + fechamento da logística).
+    if role == "brenda":
+        return etapa_estoque or etapa_logistica
     return False
 
 
@@ -143,4 +146,6 @@ def visible_groups(role: str) -> Tuple[str, ...]:
         return ("logistica", "enquetes", "clientes")
     if role == "bernardo":
         return ("bernardo", "estoque", "logistica", "financeiro")
+    if role == "brenda":
+        return ("estoque", "logistica", "enquetes", "clientes")
     return ()
