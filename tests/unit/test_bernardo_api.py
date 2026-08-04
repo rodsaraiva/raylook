@@ -91,3 +91,44 @@ def test_guard_blocks_estoque():
     with pytest.raises(HTTPException) as exc:
         require_bernardo_access(_req("estoque"))
     assert exc.value.status_code == 403
+
+
+# --- acesso à aba Bernardo por papel ----------------------------------------
+
+from types import SimpleNamespace
+
+from fastapi import HTTPException
+
+from app.routers.bernardo import require_bernardo_access, require_bernardo_write
+
+
+def _req(role):
+    return SimpleNamespace(state=SimpleNamespace(role=role))
+
+
+def test_brenda_le_a_aba_bernardo():
+    assert require_bernardo_access(_req("brenda")) == "brenda"
+
+
+def test_admin_e_bernardo_continuam_lendo():
+    assert require_bernardo_access(_req("admin")) == "admin"
+    assert require_bernardo_access(_req("bernardo")) == "bernardo"
+
+
+def test_estoque_e_logistica_seguem_fora():
+    for papel in ("estoque", "logistica"):
+        with pytest.raises(HTTPException) as exc:
+            require_bernardo_access(_req(papel))
+        assert exc.value.status_code == 403
+
+
+def test_brenda_nao_fecha_sessao():
+    """Ver a aba é leitura; fechar sessão cria pacote e segue sendo comercial."""
+    with pytest.raises(HTTPException) as exc:
+        require_bernardo_write(_req("brenda"))
+    assert exc.value.status_code == 403
+
+
+def test_fechamento_de_sessao_continua_com_admin_e_bernardo():
+    assert require_bernardo_write(_req("admin")) == "admin"
+    assert require_bernardo_write(_req("bernardo")) == "bernardo"
