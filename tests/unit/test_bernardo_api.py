@@ -99,7 +99,7 @@ from types import SimpleNamespace
 
 from fastapi import HTTPException
 
-from app.routers.bernardo import require_bernardo_access, require_bernardo_write
+from app.routers.bernardo import require_bernardo_access
 
 
 def _req(role):
@@ -122,13 +122,24 @@ def test_estoque_e_logistica_seguem_fora():
         assert exc.value.status_code == 403
 
 
-def test_brenda_nao_fecha_sessao():
-    """Ver a aba é leitura; fechar sessão cria pacote e segue sendo comercial."""
+def _guardas_da_rota(path):
+    import main as main_module
+    rota = next(r for r in main_module.app.routes
+                if getattr(r, "path", "") == path)
+    return [d.call for d in rota.dependant.dependencies]
+
+
+def test_brenda_passa_em_todas_as_guardas_do_fechar_sessao():
+    """Brenda opera a aba inteira: nenhuma guarda da rota /close pode barra-la."""
+    guardas = _guardas_da_rota("/api/bernardo/sessions/{session_name}/close")
+    assert guardas, "a rota deveria herdar ao menos a guarda do router"
+    for guarda in guardas:
+        assert guarda(_req("brenda")) == "brenda"
+
+
+def test_estoque_continua_barrado_no_fechar_sessao():
+    guardas = _guardas_da_rota("/api/bernardo/sessions/{session_name}/close")
     with pytest.raises(HTTPException) as exc:
-        require_bernardo_write(_req("brenda"))
+        for guarda in guardas:
+            guarda(_req("estoque"))
     assert exc.value.status_code == 403
-
-
-def test_fechamento_de_sessao_continua_com_admin_e_bernardo():
-    assert require_bernardo_write(_req("admin")) == "admin"
-    assert require_bernardo_write(_req("bernardo")) == "bernardo"

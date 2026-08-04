@@ -17,24 +17,13 @@ from app.sessions import SESSIONS, accumulate_session_for_title
 from app.services.supabase_service import SupabaseRestClient
 from app.services.whatsapp_domain_service import PackageService
 
-# Leitura da aba: brenda acompanha as sessões porque opera os pacotes que saem
-# delas. Fechar sessão cria pacote — é ato comercial e segue restrito.
 _BERNARDO_ROLES = {"admin", "bernardo", "brenda"}
-_BERNARDO_WRITE_ROLES = {"admin", "bernardo"}
 
 
 def require_bernardo_access(request: Request) -> str:
-    """403 a menos que o role possa ver a aba (defesa em profundidade)."""
+    """403 a menos que o role possa operar a aba (defesa em profundidade)."""
     role = getattr(request.state, "role", None)
     if role not in _BERNARDO_ROLES:
-        raise HTTPException(status_code=403, detail="forbidden")
-    return role
-
-
-def require_bernardo_write(request: Request) -> str:
-    """403 a menos que o role possa fechar sessão (criar pacote)."""
-    role = getattr(request.state, "role", None)
-    if role not in _BERNARDO_WRITE_ROLES:
         raise HTTPException(status_code=403, detail="forbidden")
     return role
 
@@ -97,8 +86,7 @@ def get_session(session_name: str) -> Dict[str, Any]:
     return {"session": session["name"], "enquetes": items}
 
 
-@router.post("/api/bernardo/sessions/{session_name}/close",
-             dependencies=[Depends(require_bernardo_write)])
+@router.post("/api/bernardo/sessions/{session_name}/close")
 async def close_session_package(session_name: str, request: Request) -> Dict[str, Any]:
     """Fecha o pacote acumulado de UMA enquete da sessão (botão 'fechar pacote')."""
     session = _session_by_name(session_name)
