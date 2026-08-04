@@ -40,8 +40,9 @@ def test_brenda_is_a_role():
 
 
 def test_visible_groups_brenda_sees_both_operational_tabs():
+    # inclui bernardo: ela acompanha as sessões que originam os pacotes que opera
     assert auth.visible_groups("brenda") == (
-        "estoque", "logistica", "enquetes", "clientes",
+        "bernardo", "estoque", "logistica", "enquetes", "clientes",
     )
 
 

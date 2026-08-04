@@ -147,5 +147,5 @@ def visible_groups(role: str) -> Tuple[str, ...]:
     if role == "bernardo":
         return ("bernardo", "estoque", "logistica", "financeiro")
     if role == "brenda":
-        return ("estoque", "logistica", "enquetes", "clientes")
+        return ("bernardo", "estoque", "logistica", "enquetes", "clientes")
     return ()
