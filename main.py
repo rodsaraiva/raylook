@@ -322,7 +322,14 @@ async def dash_me(request: Request):
             role = "admin"
         else:
             return JSONResponse(status_code=401, content={"detail": "not authenticated"})
-    return {"username": role, "role": role, "visible_groups": list(_auth.visible_groups(role))}
+    return {
+        "username": role,
+        "role": role,
+        "visible_groups": list(_auth.visible_groups(role)),
+        # Transições vêm do backend para o front não manter cópia das regras.
+        "transitions": [list(t) for t in _auth.allowed_transitions(role)],
+        "can_advance_all": _auth.tem_acesso_total(role),
+    }
 
 
 @app.middleware("http")

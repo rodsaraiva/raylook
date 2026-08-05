@@ -1010,3 +1010,46 @@ def test_dashboard_stream_versions_retorna_chaves_esperadas(monkeypatch, tmp_pat
     assert "dashboard" in versions
     assert "finance" in versions
     assert "customers" in versions
+
+
+# ---------------------------------------------------------------------------
+# GET /api/me — contrato de permissões consumido pelo front
+# ---------------------------------------------------------------------------
+
+
+def _client_como(role):
+    """TestClient autenticado como `role`, com auth realmente ativo."""
+    from app.services import auth_service as auth
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    client.cookies.set("dash_session", auth.make_session_token(role))
+    return client
+
+
+def test_api_me_entrega_transicoes_da_brenda():
+    """O front desenha os botões a partir daqui — sem isso ela fica read-only."""
+    with patch.dict(os.environ, {"DASHBOARD_AUTH_DISABLED": "false"}):
+        resp = _client_como("brenda").get("/api/me")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["role"] == "brenda"
+    assert body["can_advance_all"] is False
+    transicoes = {tuple(t) for t in body["transitions"]}
+    assert ("pago", "pendente") in transicoes       # mover para pendente
+    assert ("pago", "separado") in transicoes       # gerar etiqueta
+    assert ("pendente", "separado") in transicoes
+    assert ("separado", "enviado") in transicoes
+
+
+def test_api_me_nao_da_transicoes_a_mais_para_estoque():
+    with patch.dict(os.environ, {"DASHBOARD_AUTH_DISABLED": "false"}):
+        resp = _client_como("estoque").get("/api/me")
+    body = resp.json()
+    transicoes = {tuple(t) for t in body["transitions"]}
+    assert ("separado", "enviado") not in transicoes
+    assert body["can_advance_all"] is False
+
+
+def test_api_me_marca_acesso_total_do_admin():
+    with patch.dict(os.environ, {"DASHBOARD_AUTH_DISABLED": "false"}):
+        resp = _client_como("admin").get("/api/me")
+    assert resp.json()["can_advance_all"] is True

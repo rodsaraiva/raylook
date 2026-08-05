@@ -85,3 +85,39 @@ def test_estoque_e_logistica_inalterados():
     assert auth.can_advance("logistica", "separado", "enviado") is True
     assert auth.can_advance("logistica", "pago", "separado") is False
     assert auth.can_advance("logistica", "pendente", "separado") is False
+
+
+# --- fonte unica de transicoes (consumida tambem pelo front via /api/me) ------
+
+def test_allowed_transitions_espelha_can_advance():
+    """Toda transicao listada tem de ser aceita pelo can_advance, e vice-versa.
+
+    Sao as duas leituras da MESMA tabela — se divergirem, o front (que consome
+    a lista) e o backend (que valida) discordam, que foi o bug da brenda.
+    """
+    estados = ["aberto", "fechado", "confirmado", "pago", "pendente",
+               "separado", "enviado"]
+    for papel in ("estoque", "logistica", "brenda"):
+        permitidas = set(auth.allowed_transitions(papel))
+        for de in estados:
+            for para in estados:
+                esperado = (de, para) in permitidas
+                assert auth.can_advance(papel, de, para) is esperado, (
+                    f"{papel}: {de}->{para} divergiu")
+
+
+def test_allowed_transitions_por_papel():
+    assert set(auth.allowed_transitions("estoque")) == {
+        ("pago", "pendente"), ("pago", "separado"), ("pendente", "separado")}
+    assert set(auth.allowed_transitions("logistica")) == {("separado", "enviado")}
+    assert set(auth.allowed_transitions("brenda")) == {
+        ("pago", "pendente"), ("pago", "separado"), ("pendente", "separado"),
+        ("separado", "enviado")}
+    assert auth.allowed_transitions("papel_inexistente") == ()
+
+
+def test_acesso_total_so_para_admin_e_test():
+    assert auth.tem_acesso_total("admin") is True
+    assert auth.tem_acesso_total("test") is True
+    for papel in ("brenda", "estoque", "logistica", "bernardo"):
+        assert auth.tem_acesso_total(papel) is False

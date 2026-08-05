@@ -103,24 +103,42 @@ def read_session_token(token: str) -> Optional[str]:
 
 # RBAC ----------------------------------------------------------------------
 # Estados sensíveis (regress/cancel/restore) são exclusivos do admin.
-def can_advance(role: str, from_state: str, to_state: Optional[str] = None) -> bool:
-    if role in ("admin", "test"):
-        return True
-    target = (to_state or "").strip() or None
-    # Etapas da esteira, nomeadas para poderem ser combinadas por role.
-    etapa_estoque = (
-        (from_state == "pago" and target in (None, "pendente", "separado"))
-        or (from_state == "pendente" and target in (None, "separado"))
-    )
-    etapa_logistica = from_state == "separado" and target in (None, "enviado")
-    if role == "estoque":
-        return etapa_estoque
-    if role == "logistica":
-        return etapa_logistica
+# Tabela única de transições por papel. `can_advance` valida contra ela no
+# backend e `allowed_transitions` a expõe via /api/me para o front desenhar os
+# botões — as duas leituras da MESMA fonte. Antes o front tinha uma cópia das
+# regras e ficou defasada ao surgir um papel novo.
+_ETAPAS_ESTOQUE = (("pago", "pendente"), ("pago", "separado"),
+                   ("pendente", "separado"))
+_ETAPAS_LOGISTICA = (("separado", "enviado"),)
+
+_TRANSICOES: dict = {
+    "estoque": _ETAPAS_ESTOQUE,
+    "logistica": _ETAPAS_LOGISTICA,
     # brenda toca o pacote de ponta a ponta (estoque + fechamento da logística).
-    if role == "brenda":
-        return etapa_estoque or etapa_logistica
-    return False
+    "brenda": _ETAPAS_ESTOQUE + _ETAPAS_LOGISTICA,
+}
+
+
+def tem_acesso_total(role: str) -> bool:
+    """Papéis que avançam qualquer transição, sem consultar a tabela."""
+    return role in ("admin", "test")
+
+
+def allowed_transitions(role: str) -> Tuple[Tuple[str, str], ...]:
+    """Pares (de, para) que o papel pode avançar. Consumido pelo /api/me."""
+    if tem_acesso_total(role):
+        return _ETAPAS_ESTOQUE + _ETAPAS_LOGISTICA
+    return _TRANSICOES.get(role, ())
+
+
+def can_advance(role: str, from_state: str, to_state: Optional[str] = None) -> bool:
+    if tem_acesso_total(role):
+        return True
+    permitidas = _TRANSICOES.get(role, ())
+    target = (to_state or "").strip() or None
+    if target is None:
+        return any(de == from_state for de, _ in permitidas)
+    return (from_state, target) in permitidas
 
 
 def can_regress(role: str) -> bool:
