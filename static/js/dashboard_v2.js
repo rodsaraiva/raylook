@@ -18,12 +18,17 @@
     // Role do usuário logado (filtra rail e botões). Default admin se /api/me falhar.
     let currentRole = "admin";
     let visibleGroups = new Set(["comercial", "estoque", "logistica", "financeiro"]);
+    // Transições vêm do /api/me — o front não conhece as regras, só as aplica.
+    let allowedTransitions = [];
+    let canAdvanceAll = true;
     try {
         const r = await fetch("/api/me", { credentials: "same-origin" });
         if (r.ok) {
             const me = await r.json();
             currentRole = me.role || "admin";
             visibleGroups = new Set(me.visible_groups || []);
+            allowedTransitions = me.transitions || [];
+            canAdvanceAll = !!me.can_advance_all;
         }
     } catch (_) { /* mantém admin */ }
     window.currentRole = currentRole;
@@ -236,20 +241,15 @@
         });
     }
 
-    // RBAC frontend (espelho de auth_service.can_advance no backend).
+    // Aplica a tabela vinda do backend (auth_service.allowed_transitions).
+    // Não replicar as regras aqui: uma cópia local já ficou defasada ao surgir
+    // um papel novo e sumiu com todos os botões de ação dele.
     function canDoAdvance(fromState, toState) {
-        if (currentRole === "admin") return true;
+        if (canAdvanceAll) return true;
         const target = toState || null;
-        if (currentRole === "estoque") {
-            if (fromState === "pago" && (target === null || target === "pendente" || target === "separado")) return true;
-            if (fromState === "pendente" && (target === null || target === "separado")) return true;
-            return false;
-        }
-        if (currentRole === "logistica") {
-            if (fromState === "separado" && (target === null || target === "enviado")) return true;
-            return false;
-        }
-        return false;
+        if (target === null)
+            return allowedTransitions.some(([de]) => de === fromState);
+        return allowedTransitions.some(([de, para]) => de === fromState && para === target);
     }
 
     function greeting() {
